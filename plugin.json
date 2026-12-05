@@ -1,0 +1,17 @@
+{
+  "name": "Murmur",
+  "manufacturer": "GreasyCratez",
+  "version": "0.2.0",
+  "format": "vst2",
+  "kind": "instrument",
+  "uid": "Mrmr",
+  "numInputs": 0,
+  "numOutputs": 2,
+  "category": "Synth",
+  "file32": "VST/murmur-arm32.so",
+  "file64": "VST/murmur-arm64.so",
+  "description": "Murmur: a granular instrument. Plays any WAV as a cloud of grains: two sources with blend, Novum-style Low / Body / Air layers, grain shape (Sides / Tilt / Curve), scale-locked pitch spray, scan and freeze, 8-voice clouds, two LFOs, mod envelope, 6-slot matrix, filter, drift, delay and reverb.",
+  "author": "GreasyCratez",
+  "url": "",
+  "license": "MIT"
+}
