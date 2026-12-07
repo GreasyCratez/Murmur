@@ -11,7 +11,8 @@ grains.
 - Four voice modes: Poly (8 clouds), Mono, Legato and Drone.
 - Two LFOs, a mod envelope and a 6-slot modulation matrix.
 - Filter, drift chorus, ping-pong delay and reverb after the cloud.
-- A touch surface: the waveform is an XY pad, with a ribbon under it and the orb as a second pad.
+- A touch surface: a touch strip over the sample's waveform that plays the target you pick (Position by default),
+  and the cloud pad (Spray across, Density up).
 - 26 programs and 16 built-in sources.
 
 Not affiliated with or endorsed by the makers of the original hardware or software.
@@ -47,7 +48,7 @@ shows a frame around the bank that the Q-Links control.
 | Key | Tab | Q-Link banks (rows, left to right) |
 |---|---|---|
 | CLOUD | CLOUD | Position, Size, Density, Spray / Pitch, Pitch Spray, Scale, Reverse / Scan, Jitter, Pan Spray, Gain Spray / A / B Blend, Attack, Release, Level |
-| CLOUD | TOUCH | Y Goes To, Y Depth, Flock Lag, Bow Release / Goes To, Depth, Snap Scale, Ribbon |
+| CLOUD | TOUCH | Goes To, Depth, Flock Lag, Snap Scale (strip) |
 | SOURCE | SOURCE | Sample A, Tune A, Sample B, Tune B / A / B Blend, Root Key, Split Lo, Split Hi / Low, Body, Air, Layer Spray |
 | SOURCE | LOAD | Scroll |
 | SHAPE | SHAPE | Sides, Tilt, Curve, Size / Attack, Decay, Sustain, Release / Glide, Bend Range, Velocity, Key Track / Key Pos, Fine, Pitch, Level |
@@ -75,6 +76,7 @@ The previews are offline renders. The text on the LOAD page is sample text.
 
 | Version | Device | MPC OS | Date |
 |---|---|---|---|
+| 0.3.1 | MPC Key 61 | 3.10.1.12 | 2026-12-06 |
 | 0.2.0 | MPC Key 61 | 3.10.1.12 | 2026-12-05 |
 
 From [tested.json](tested.json). Not tested on a 64-bit MPC.
@@ -102,6 +104,18 @@ All GreasyCratez plugins: [greasy.wtf/cratez](https://greasy.wtf/cratez).
 
 ## Changes
 
+- 0.3.1: the ribbon under the strip and the Steer / Bow switch are gone (they did not work on the MPC). Their
+  parameters stay, hidden, not automatable and ignored, so saved projects load; a project saved in Bow mode plays
+  normally. The strip and the cloud pad are taller; Touch Play is one wide key. Programs: Touch Bow > Touch Glide,
+  Ribbon Choir > Penta Choir (the strip on Pitch, snapped to the pentatonic scale), Starling Steer > Starling, Two
+  Clouds keeps its second cloud on the strip (Cloud 2). The TOUCH tab has one Q-Link set: Goes To, Depth, Flock Lag,
+  Snap Scale.
+- 0.3.0: the waveform pad is now a touch strip (the waveform and live markers stay inside it) with a target chip and
+  pick-list (Position, the default, plays the Position knob itself; the rest bend around their knob; the list closes
+  when you pick). Position is a new target for the strip and the ribbon; the ribbon's target has a chip on the main
+  page too; the orb is now the cloud pad, framed like the strip. Parameters renamed (ids kept): Touch Y > Strip, Pad Y
+  > Strip To, Pad Y Depth > Strip Depth, Pad Spring > Strip Spring, Pad > Touch Strip, Orb Pad > Cloud Pad. New screen
+  parameter Open List (last). Touch Bow, Tape Scrub, Two Clouds and Starling Steer now put the strip on Position.
 - 0.2.0: touch surface (waveform pad, ribbon, orb pad, Steer and Bow, Touch Play, live markers), TOUCH tab, 5 touch
   programs.
 - 0.1.0: first version.

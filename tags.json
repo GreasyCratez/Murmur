@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "murmur",
+  "kind": "instrument",
+  "style": "experimental",
+  "family": "Grain",
+  "tags": ["granular", "sampler", "ambient", "pads", "texture"],
+  "clap": ["instrument", "granular", "sampler", "stereo"],
+  "vst3": "Instrument|Sampler"
+}

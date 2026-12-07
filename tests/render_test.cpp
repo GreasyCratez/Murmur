@@ -53,13 +53,13 @@ int main(int argc, char** argv)
         h.setPlain(kTarget, 0.0f);
         h.settle(900);
         const std::string name = h.programName(pi), status = h.display(kStatus);
-        if (h.getPlain(kPadMode) >= 0.5f) h.before = bowFinger(h, 0.3f, 0.2f, 0.4);
+        if (name == "Tape Scrub") h.before = bowFinger(h, 0.3f, 0.2f, 0.4);
         h.clear();
         const double t0 = h.pos / sr;
         std::vector<mh::Note> chord;
         const bool low = name.find("Bass") != std::string::npos;
         const int notes[4] = { 48, 55, 60, 64 };
-        // Touch Play programs are played on the screen: their own note (and a finger in Bow mode), no chord
+        // Touch Play programs are played on the screen: their own note (and a finger on Tape Scrub), no chord
         const bool touchPlay = h.p->getBool(kTouchPlay);
         if (!touchPlay)
             for (int k = 0; k < 4; ++k) chord.push_back({ t0 + 0.05 + 0.03 * k, notes[k] - (low ? 24 : 0), 100 - 8 * k, 4.0 });
@@ -137,7 +137,7 @@ int main(int argc, char** argv)
 
     // ---------------------------------------------------------------- touch surface
     {
-        // Bow: silent while the finger rests, sounding while it moves, silent again after Bow Release
+        // 0.3.1: Bow is gone. A project saved in Bow mode plays at rest, and moving Position still sounds
         mh::Host h(new Murmur(), sr);
         h.settle(150);
         h.program(0);
@@ -149,17 +149,14 @@ int main(int argc, char** argv)
         std::vector<mh::Note> n1 = { { h.pos / sr + 0.01, 60, 100, 6.0 } };
         h.run((int)(1.5 * sr), zeroIn, n1);                 // held, finger still
         h.before = bowFinger(h, 0.4f, 0.2f, 0.5);
-        h.run((int)(2.0 * sr), zeroIn, n1);                 // bowing
+        h.run((int)(2.0 * sr), zeroIn, n1);                 // moving
         h.before = nullptr;
-        h.run((int)(1.5 * sr), zeroIn, n1);                 // still again
         const mh::Stats still = mh::measure(h.outL, h.outR, (size_t)(0.5 * sr), (size_t)(1.5 * sr));
-        const mh::Stats bowing = mh::measure(h.outL, h.outR, (size_t)(2.0 * sr), (size_t)(3.5 * sr));
-        const mh::Stats after = mh::measure(h.outL, h.outR, (size_t)(4.2 * sr), (size_t)(5.0 * sr));
-        std::printf("touch: bow still %.1f dB, bowing %.1f dB, after release %.1f dB, d2 %.3f\n", mh::dB(still.rms),
-                    mh::dB(bowing.rms), mh::dB(after.rms), mh::measure(h.outL, h.outR, 0, h.outL.size()).d2);
-        CHECK(still.rms < 0.002f, "touch: Bow sounds while the finger rests (%.1f dB)", mh::dB(still.rms));
-        CHECK(bowing.rms > 0.03f, "touch: Bow is too quiet while bowing (%.1f dB)", mh::dB(bowing.rms));
-        CHECK(after.rms < 0.004f, "touch: Bow does not close after the finger stops (%.1f dB)", mh::dB(after.rms));
+        const mh::Stats moving = mh::measure(h.outL, h.outR, (size_t)(2.0 * sr), (size_t)(3.5 * sr));
+        std::printf("touch: old Bow setting: still %.1f dB, moving %.1f dB, d2 %.3f\n", mh::dB(still.rms),
+                    mh::dB(moving.rms), mh::measure(h.outL, h.outR, 0, h.outL.size()).d2);
+        CHECK(still.rms > 0.03f, "touch: a project saved in Bow mode is silent at rest (%.1f dB)", mh::dB(still.rms));
+        CHECK(moving.rms > 0.03f, "touch: too quiet while Position moves (%.1f dB)", mh::dB(moving.rms));
     }
     {
         // Touch Play: sound with no MIDI at all; off releases it; a MIDI All Notes Off turns the key off
@@ -192,18 +189,23 @@ int main(int argc, char** argv)
         CHECK(!h.p->getBool(kTouchPlay), "touch: All Notes Off left the Touch Play key on");
     }
     {
-        // Ribbon -> Pitch: 50 % depth is +-12 st, snapped; the readout says so. Markers follow Flock Lag.
+        // Strip -> Pitch: 50 % depth is +-12 st, snapped; the readout says so. Markers follow Flock Lag.
         mh::Host h(new Murmur(), sr);
         h.settle(150);
         h.program(0);
-        h.setPlain(kRibbon, 1.0f);
-        const std::string top = h.display(kRibbon);
-        h.setPlain(kRibbon, 0.5f + 7.0f / 24.0f);
-        const std::string fifth = h.display(kRibbon);
-        std::printf("touch: ribbon top '%s', a fifth up '%s', Touch Y '%s'\n", top.c_str(), fifth.c_str(), h.display(kTouchY).c_str());
-        CHECK(top == "Pitch +12 st", "touch: ribbon top reads '%s'", top.c_str());
-        CHECK(fifth == "Pitch +7 st", "touch: ribbon fifth reads '%s'", fifth.c_str());
-        h.setPlain(kRibbon, 0.5f);
+        CHECK(h.p->getInt(kPadY) == kTdPosition, "touch: Strip To starts at %d, not Position", h.p->getInt(kPadY));
+        CHECK(h.p->getInt(kOpenList) == 0, "touch: a pick-list is open at start");
+        h.setPlain(kPadY, (float)kTdPitch); h.setPlain(kPadYDepth, 50.0f);
+        h.setPlain(kTouchY, 1.0f);
+        const std::string top = h.display(kTouchY);
+        h.setPlain(kTouchY, 0.5f + 7.0f / 24.0f);
+        const std::string fifth = h.display(kTouchY);
+        std::printf("touch: strip top '%s', a fifth up '%s'\n", top.c_str(), fifth.c_str());
+        CHECK(top == "Pitch +12 st", "touch: strip top reads '%s'", top.c_str());
+        CHECK(fifth == "Pitch +7 st", "touch: strip fifth reads '%s'", fifth.c_str());
+        h.setPlain(kTouchY, 0.5f); h.setPlain(kPadY, (float)kTdPosition);
+        // the removed ribbon is ignored: a saved ribbon on Cloud 2 makes no second cloud
+        h.setPlain(kRibDst, (float)kTdCloud2); h.setPlain(kRibbon, 0.3f);
 
         h.setPlain(kLag, 1000.0f);
         h.setPlain(kPos, 10.0f);
@@ -222,10 +224,12 @@ int main(int argc, char** argv)
         CHECK(end > 0.85f, "touch: the cloud did not arrive (Now %.2f)", end);
         CHECK(h.getPlain(kWinLo) <= end && h.getPlain(kWinHi) >= end, "touch: the window does not hold the cloud");
 
-        // Cloud 2 on the ribbon: Now 2 follows it
+        CHECK(std::fabs(h.getPlain(kNow2) - 0.3f) > 0.05f, "touch: the removed ribbon still moves Now 2 (%.2f)", h.getPlain(kNow2));
+
+        // Cloud 2 on the strip: Now 2 follows it
         h.setPlain(kLag, 0.0f);
-        h.setPlain(kRibDst, (float)kTdCloud2);
-        h.setPlain(kRibbon, 0.3f);
+        h.setPlain(kPadY, (float)kTdCloud2);
+        h.setPlain(kTouchY, 0.3f);
         h.run(8192, zeroIn, n1);
         h.settle(100);
         CHECK(std::fabs(h.getPlain(kNow2) - 0.3f) < 0.01f, "touch: Now 2 is %.2f, not 0.30", h.getPlain(kNow2));

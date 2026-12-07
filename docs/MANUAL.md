@@ -40,8 +40,7 @@ The top half is the touch surface (section 3). The keys on the left:
 |---|---|
 | Edit Source A / B | Selects the source that LOAD and the status line use. |
 | Tempo Sync | On: Density sets a note division of the MPC tempo, not grains per second. |
-| Steer / Bow | The pad mode (section 3.2). |
-| Play | Touch Play: holds a note at the Root Key, so the screen plays with no pad pressed. |
+| Touch Play | Touch Play: holds a note at the Root Key, so the screen plays with no pad pressed. |
 
 | Control | Range | What it does |
 |---|---|---|
@@ -68,20 +67,14 @@ Settings for the touch surface. The top panel shows what each zone does.
 
 | Control | Range | What it does |
 |---|---|---|
-| Show: Pad, Ribbon, Orb Pad, Markers | On / Off | Shows or hides each zone. A hidden zone does not catch touches. |
-| Touch Play | On / Off | The same as Play on the CLOUD page. |
-| Mode: Steer / Bow | | The pad mode (section 3.2). |
-| Y Springs Back | On / Off | On: Touch Y goes back to the centre when you lift your finger. |
-| Y Goes To | Off, Pitch, Speed, Cloud 2, Size, Density, Spray, Pitch Spray, Cutoff, Blend, Reverse, Tone, Level | Where the pad's Y axis goes. |
-| Y Depth | -100 to +100 % | How far the top and bottom of the pad reach, and in which direction. |
+| Show: Strip, Cloud, Markers | On / Off | Shows or hides each zone. A hidden zone does not catch touches. |
+| Touch Play | On / Off | The same key as on the CLOUD page. |
+| Springs Back (strip) | On / Off | On: the strip goes back to the centre when you lift your finger. Not for Position. |
+| Goes To (strip) | Off, Pitch, Speed, Cloud 2, Size, Density, Spray, Pitch Spray, Cutoff, Blend, Reverse, Tone, Level, Position | What the strip plays. The same as the chip on CLOUD. |
+| Depth (strip) | -100 to +100 % | How far the strip's ends reach, and in which direction. Not for Position. |
 | Flock Lag | 0 to 3000 ms | How slowly the cloud follows your finger. 0: it jumps. |
-| Bow Release | 20 to 3000 ms | How long a bowed sound continues after the finger stops. |
-| Snap: Off / Semitones / Scale | | For Pitch on the ribbon: glide, step in semitones, or step in the scale. |
-| Springs Back | On / Off | On: the ribbon goes back to the centre when you lift your finger. |
-| Goes To | the same list as Y Goes To | Where the ribbon goes. |
-| Depth | -100 to +100 % | How far the ends of the ribbon reach. For Pitch, 50 % is +/-12 st. |
+| Snap: Off / Semitones / Scale | | For Pitch on the strip: glide, step in semitones, or step in the scale. At 50 % depth the strip's ends are +/-12 st. |
 | Snap Scale | the Scale list | The scale for Snap: Scale. It is the same control as Scale on CLOUD. |
-| Ribbon | 0 to 1 | The ribbon value. 0.5 is the centre (no change). |
 
 ### 2.3 SOURCE > SOURCE
 
@@ -193,23 +186,26 @@ All zones are ordinary parameters. You can record touches as automation.
 
 | Zone | Across | Up / down |
 |---|---|---|
-| Waveform pad | Position | Touch Y, sent to Y Goes To, scaled by Y Depth |
-| Ribbon (under the waveform) | Ribbon, sent to Goes To | none |
-| Orb (right) | Spray | Density |
+| Touch strip (the sample's waveform is drawn in it) | Strip To. Position (default): where in the sample; the Position knob follows your finger. Any other target: bent around its knob by Strip Depth, the centre is the knob | none |
+| Cloud pad (right) | Spray | Density |
 
-- The centre (0.5) is always "no change".
+- **Pick what the strip plays:** touch the chip next to TOUCH STRIP. A list of targets opens over the strip. Touch
+  one; the list closes. Done, or a touch outside the list, closes it too.
+- Targets: Position, Pitch, Speed, Cloud 2, Size, Density, Spray, Pitch Spray, Cutoff, Blend, Reverse, Tone, Level, Off.
+- For a bend, the centre (0.5) is always "no change". The strip's ends read "-" and "+".
 - Pitch spans +/-24 st at full depth.
 - Cloud 2 adds a second read position. The finger sets where it reads. The distance from the centre sets how many
   grains go there.
 
-### 3.2 Pad modes
+### 3.2 Following the finger
 
-- **Steer:** the cloud follows your finger. Flock Lag sets how slowly.
-- **Bow:** the cloud sounds only while Position moves. It fades over Bow Release when you stop.
+- On Position, the cloud follows your finger. Flock Lag sets how slowly (0: it jumps).
+- Up to 0.3.0 there was also a ribbon under the strip and a Steer / Bow switch. They are gone; projects that used
+  them still load and play.
 
 ### 3.3 Live markers
 
-The waveform shows where the engine reads:
+The waveform in the touch strip shows where the engine reads:
 
 - a bright line at the current read position;
 - brackets at the edges of the Spray window;
@@ -229,11 +225,11 @@ Murmur's worker thread updates them about 16 times a second. Show > Markers turn
 | 6 | Bowed Air | 19 | Lo-Fi Ember |
 | 7 | Frozen Bell | 20 | Nylon Haze |
 | 8 | Tape Halo | 21 | Wheel Freeze |
-| 9 | Ghost Keys | 22 | Touch Bow |
+| 9 | Ghost Keys | 22 | Touch Glide |
 | 10 | Grain Bass | 23 | Tape Scrub |
 | 11 | Murmur Lead | 24 | Two Clouds |
-| 12 | Shimmer Octaves | 25 | Ribbon Choir |
-| 13 | Reverse Bloom | 26 | Starling Steer |
+| 12 | Shimmer Octaves | 25 | Penta Choir |
+| 13 | Reverse Bloom | 26 | Starling |
 
 The programs are levelled to within 1 dB of each other (about -19 dBFS RMS on a held four-note chord).
 
@@ -243,18 +239,18 @@ Built-in sources: 1 Glass Pad, 2 Dust Choir, 3 Bowed Metal, 4 Felt Piano, 5 Tape
 
 ## 5. Procedures
 
-### 5.1 Bow a sample with no keys
+### 5.1 Play a sample with no keys
 
-1. Select the program Touch Bow.
-2. Drag your finger slowly across the waveform. You hear a soft, bowed tone.
+1. Select the program Touch Glide. Touch Play is on: a note sounds with no pad pressed.
+2. Drag your finger slowly along the touch strip (on Position). The cloud glides through the sample.
 3. Drag faster to get a scratch.
-4. Stop your finger. The sound fades over Bow Release.
+4. Turn Touch Play off to stop the note.
 
 ### 5.2 Play two parts of a sample at once
 
 1. Select the program Two Clouds.
 2. Hold a note.
-3. Slide your finger along the ribbon. Cloud 2 reads from a second position.
+3. Slide your finger along the touch strip (it is on Cloud 2). Cloud 2 reads from a second position.
 
 ### 5.3 Use your own sample
 

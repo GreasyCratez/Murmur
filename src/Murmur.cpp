@@ -16,11 +16,15 @@
 // many grains a second (or, with Sync, one grain per tempo division). Two LFOs, a mod envelope, velocity, mod wheel,
 // aftertouch, key and a per-note random value reach 16 destinations through a 6-slot matrix.
 //
-// Touch surface (CLOUD page; settings on TOUCH): the waveform is an XY pad (X = Position, Y = Touch Y -> a
-// destination), a ribbon under it (Ribbon -> a destination; Pitch can snap to the scale; Cloud 2 adds a second read
-// position), and the orb is a pad for Density (up) and Spray (across). Flock Lag glides the cloud after the finger;
-// Pad Mode Bow opens the sound only while Position moves; Touch Play holds a note at the Root Key, so the screen alone
-// plays. The plugin writes where the cloud reads (Now, Win Lo / Hi, Now 2) for the markers over the waveform.
+// Touch surface (CLOUD page; settings on TOUCH). 0.3.0: a touch strip over the waveform. "Strip To" picks what it
+// plays (a pick-list on the page: Open List): Position (default) binds the strip to Position itself, so the knob
+// follows the finger; any other target is bent by Strip (rest 0.5) times Strip Depth, and springs back if Strip Spring
+// is on (Pitch can snap to the scale; Cloud 2 adds a second read position). Beside it the cloud pad: Density (up) and
+// Spray (across). Flock Lag glides the cloud after the finger; Touch Play holds a note at the Root Key, so the screen
+// alone plays. 0.3.1 took the ribbon and the Steer / Bow switch out (they did not work on the MPC): their parameters
+// stay, hidden and ignored, so saved projects keep their place, and one saved in Bow mode just plays. The plugin
+// writes where the cloud reads (Now, Win Lo / Hi, Now 2) for the markers over the waveform, and closes a pick-list
+// once its choice changed (worker).
 //
 // Threads: process() reads parameters, plays notes and renders; it never allocates, locks, logs or touches files.
 // A low-priority worker thread scans and loads samples (and splits them into layers), runs the LOAD page browser,
@@ -87,6 +91,8 @@ enum Param
     kRibDst, kRibDepth, kRibSpring, kSnap, kTouchPlay, kPadOn, kRibOn, kOrbPad, kMarkers,
     // touch surface, screen only: where the cloud reads now (written by the plugin)
     kNow, kWinLo, kWinHi, kNow2, kMid,
+    // screen only (0.3.0): which pick-list shows (0 closed, 1 Strip To, 2 Ribbon To)
+    kOpenList,
     kNumParams
 };
 
@@ -192,7 +198,8 @@ public:
         for (Voice& v : voices_) v.touch = false;
         touchOn_ = false;           // Touch Play starts again in the next block if it is on
         motion_.reset();
-        bowGain_ = getInt(kPadMode) == 1 ? 0.0f : 1.0f;
+        bowGain_ = 1.0f;
+        closeLists_.store(true, std::memory_order_relaxed);   // after a load or a program: no pick-list showing
     }
 
     void process(mpc::ProcessContext& ctx) override
@@ -354,7 +361,7 @@ private:
         i.name = "Murmur";
         i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('M', 'r', 'm', 'r');   // == "uid" in plugin.json
-        i.version = 2000;
+        i.version = 3001;
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 2;
@@ -486,31 +493,35 @@ private:
             ui(intParam(id, nm, 0, kWaveLevels - 1, 0));
         }
 
-        // ---- touch surface (0.2.0). Touch Y and Ribbon are automatable, so a touch performance can be recorded.
+        // ---- touch surface (0.2.0; renamed for the 0.3.0 strip, ids kept). Strip and Ribbon are automatable, so a
+        // touch performance can be recorded.
         const std::vector<std::string> dsts = choices(touchDstNames(false), kNumTouchDst);
-        addParam(floatParam("touchy", "Touch Y", 0.0f, 1.0f, 0.5f, "", 3));          // the pad's height (0.5 = rest)
-        addParam(floatParam("ribbon", "Ribbon", 0.0f, 1.0f, 0.5f, "", 3));           // the ribbon (0.5 = rest)
-        ui(floatParam("ribbony", "Ribbon Y", 0.0f, 1.0f, 0.5f, "", 3));              // the ribbon's height: unused
-        addParam(choiceParam("padmode", "Pad Mode", { "Steer", "Bow" }, 0));          // Bow: sound only while moving
-        addParam(choiceParam("pady", "Pad Y", dsts, kTdSize));                        // where Touch Y goes
-        bip("padydep", "Pad Y Depth", 60);
-        addParam(boolParam("padspring", "Pad Spring", false));                       // Touch Y back to rest on lift
+        addParam(floatParam("touchy", "Strip", 0.0f, 1.0f, 0.5f, "", 3));            // the touch strip (0.5 = rest)
+        // the ribbon and Pad Mode / Bow Release were removed in 0.3.1: kept (ids and order are permanent), not
+        // automatable, not on any page, and never read
+        ui(floatParam("ribbon", "Ribbon", 0.0f, 1.0f, 0.5f, "", 3));
+        ui(floatParam("ribbony", "Ribbon Y", 0.0f, 1.0f, 0.5f, "", 3));              // the strip pads' dummy Y
+        ui(choiceParam("padmode", "Pad Mode", { "Steer", "Bow" }, 0));
+        addParam(choiceParam("pady", "Strip To", dsts, kTdPosition));                // Position: the strip IS Position
+        bip("padydep", "Strip Depth", 60);
+        addParam(boolParam("padspring", "Strip Spring", false));                     // Strip back to rest on lift
         addParam(floatParam("lag", "Flock Lag", 0.0f, 3000.0f, 120.0f, "ms", 0, 0.4f));   // the cloud glides after Position
-        ms("bowrel", "Bow Release", 20.0f, 3000.0f, 300.0f);                          // how long a bow rings on
-        addParam(choiceParam("ribdst", "Ribbon To", dsts, kTdPitch));                 // where the ribbon goes
-        bip("ribdep", "Ribbon Depth", 50);                                           // Pitch: 50 % = +-12 st
-        addParam(boolParam("ribspring", "Ribbon Spring", true));                     // Ribbon back to rest on lift
+        ui(logParam("bowrel", "Bow Release", 20.0f, 3000.0f, 300.0f, "ms", 1));
+        ui(choiceParam("ribdst", "Ribbon To", dsts, kTdPitch));
+        ui(floatParam("ribdep", "Ribbon Depth", -100.0f, 100.0f, 50.0f, "%", 0));
+        ui(boolParam("ribspring", "Ribbon Spring", true));
         addParam(choiceParam("snap", "Pitch Snap", { "Off", "Semitones", "Scale" }, kSnapSemi));
         addParam(boolParam("touchplay", "Touch Play", false));                       // a held note at the Root Key
-        addParam(boolParam("padon", "Pad", true));                                   // show / hide the pieces
-        addParam(boolParam("ribon", "Ribbon Strip", true));
-        addParam(boolParam("orbpad", "Orb Pad", true));
+        addParam(boolParam("padon", "Touch Strip", true));                           // show / hide the pieces
+        ui(boolParam("ribon", "Ribbon Strip", true));
+        addParam(boolParam("orbpad", "Cloud Pad", true));
         ui(boolParam("markers", "Live Markers", true));                              // off: the plugin stops telling the host
         ui(floatParam("now", "Now", 0.0f, 1.0f, 0.25f, "", 3));
         ui(floatParam("winlo", "Win Lo", 0.0f, 1.0f, 0.2f, "", 3));
         ui(floatParam("winhi", "Win Hi", 0.0f, 1.0f, 0.3f, "", 3));
         ui(floatParam("now2", "Now 2", 0.0f, 1.0f, 0.5f, "", 3));
         ui(floatParam("mid", "Mid", 0.0f, 1.0f, 0.5f, "", 3));                        // a constant: the markers' height
+        ui(choiceParam("uiopen", "Open List", { "Closed", "Strip To", "Ribbon To" }, 0));   // the pick-list showing
     }
 
     // ==========================================================================================================
@@ -582,25 +593,24 @@ private:
                                { kCutoff, 4000 }, { kRMix, 30 } });
 
         // ---- touch programs (0.2.0): made to be played on the screen
-        const float BOW = 1, TPLAY = 1;
-        prog("Touch Bow", { { kLevel, 79 }, { kSmpA, 2 }, { kPadMode, BOW }, { kTouchPlay, TPLAY }, { kSize, 180 }, { kDensity, 45 },
-                            { kSpray, 5 }, { kJitter, 20 }, { kPadY, kTdSize }, { kPadYDepth, 50 }, { kRibDst, kTdPitch },
-                            { kSnap, kSnapScale }, { kScale, kScaleMinor }, { kLag, 40 }, { kBowRel, 450 }, { kRMix, 34 },
-                            { kRDecay, 6 }, { kAtk, 30 }, { kRel, 1500 } });
-        prog("Tape Scrub", { { kLevel, 76 }, { kSmpA, 14 }, { kPadMode, BOW }, { kTouchPlay, TPLAY }, { kSize, 70 }, { kDensity, 90 },
-                             { kSpray, 0 }, { kJitter, 4 }, { kPanSpray, 15 }, { kLag, 0 }, { kBowRel, 140 }, { kRibDst, kTdPitch },
-                             { kSnap, kSnapOff }, { kPadY, kTdSize }, { kPadYDepth, 40 }, { kRMix, 8 }, { kDrift, 0 }, { kAtk, 2 },
-                             { kRel, 300 }, { kKeyTrack, 0 } });
-        prog("Two Clouds", { { kLevel, 77 }, { kSmpA, 3 }, { kRibDst, kTdCloud2 }, { kRibDepth, 50 }, { kRibSpring, 0 }, { kRibbon, 0.75f },
-                             { kPos, 20 }, { kSize, 220 }, { kDensity, 26 }, { kSpray, 10 }, { kPadY, kTdSpray }, { kPadYDepth, 40 },
+        // (0.3.1: no ribbon and no Bow any more; these play on the strip alone)
+        const float TPLAY = 1;
+        prog("Touch Glide", { { kLevel, 79 }, { kSmpA, 2 }, { kTouchPlay, TPLAY }, { kSize, 180 }, { kDensity, 45 },
+                              { kSpray, 5 }, { kJitter, 20 }, { kPadY, kTdPosition }, { kLag, 40 }, { kRMix, 34 },
+                              { kRDecay, 6 }, { kAtk, 30 }, { kRel, 1500 } });
+        prog("Tape Scrub", { { kLevel, 76 }, { kSmpA, 14 }, { kTouchPlay, TPLAY }, { kSize, 70 }, { kDensity, 90 },
+                             { kSpray, 0 }, { kJitter, 4 }, { kPanSpray, 15 }, { kLag, 0 }, { kPadY, kTdPosition },
+                             { kRMix, 8 }, { kDrift, 0 }, { kAtk, 2 }, { kRel, 300 }, { kKeyTrack, 0 } });
+        prog("Two Clouds", { { kLevel, 77 }, { kSmpA, 3 }, { kPadY, kTdCloud2 }, { kPadYDepth, 50 }, { kPadSpring, 0 }, { kTouchY, 0.75f },
+                             { kPos, 20 }, { kSize, 220 }, { kDensity, 26 }, { kSpray, 10 },
                              { kRMix, 32 }, { kDrift, 25 }, { kAtk, 300 } });
-        prog("Ribbon Choir", { { kLevel, 59 }, { kSmpA, 10 }, { kTouchPlay, TPLAY }, { kRibDst, kTdPitch }, { kRibDepth, 50 },
-                               { kRibSpring, 0 }, { kSnap, kSnapScale }, { kScale, kScalePenta }, { kPadY, kTdTone }, { kPadYDepth, 70 },
-                               { kLag, 400 }, { kSize, 240 }, { kDensity, 26 }, { kSpray, 15 }, { kAtk, 400 }, { kRel, 2500 },
-                               { kRMix, 36 }, { kRDecay, 7 }, { kDrift, 30 } });
-        prog("Starling Steer", { { kLevel, 64 }, { kSmpA, 15 }, { kSmpB, 6 }, { kBlend, 30 }, { kLag, 1600 }, { kPadY, kTdSpray },
-                                 { kPadYDepth, 80 }, { kRibDst, kTdSpeed }, { kRibDepth, 40 }, { kSize, 260 }, { kDensity, 30 },
-                                 { kSpray, 20 }, { kPanSpray, 80 }, { kAtk, 500 }, { kRMix, 30 }, { kRDecay, 6 } });
+        prog("Penta Choir", { { kLevel, 59 }, { kSmpA, 10 }, { kTouchPlay, TPLAY }, { kPadY, kTdPitch }, { kPadYDepth, 50 },
+                              { kPadSpring, 0 }, { kSnap, kSnapScale }, { kScale, kScalePenta },
+                              { kLag, 400 }, { kSize, 240 }, { kDensity, 26 }, { kSpray, 15 }, { kAtk, 400 }, { kRel, 2500 },
+                              { kRMix, 36 }, { kRDecay, 7 }, { kDrift, 30 } });
+        prog("Starling", { { kLevel, 64 }, { kSmpA, 15 }, { kSmpB, 6 }, { kBlend, 30 }, { kLag, 1600 }, { kPadY, kTdPosition },
+                           { kSize, 260 }, { kDensity, 30 },
+                           { kSpray, 20 }, { kPanSpray, 80 }, { kAtk, 500 }, { kRMix, 30 }, { kRDecay, 6 } });
     }
 
     // ==========================================================================================================
@@ -701,7 +711,7 @@ private:
         f.rSize = get(kRSize) * 0.01f; f.rDecay = get(kRDecay); f.rDamp = get(kRDamp) * 0.01f; f.rMix = get(kRMix) * 0.01f;
         f.rPre = get(kRPre) * 0.001f;
         b.level = kOutTrim * levelGain(get(kLevel));
-        b.padMode = getInt(kPadMode);
+        b.padMode = 0;                       // Bow was removed in 0.3.1: always plays
         b.padY = getInt(kPadY);
         b.ribDst = getInt(kRibDst);
         b.snap = getInt(kSnap);
@@ -900,12 +910,14 @@ private:
         float lfoV[2];
         for (int l = 0; l < 2; ++l) lfoV[l] = lfo_[l].step(b.lfoHz[l], b.lfoShape[l], dt, b.lfoFade[l]);
 
-        // ---- the touch surface: Touch Y and the Ribbon, Flock Lag, Bow
+        // ---- the touch surface: the Strip and Flock Lag (the ribbon and Bow were removed in 0.3.1)
+        // Strip To = Position: the skin binds the strip to Position itself, so Strip is not read (it may hold an old
+        // value).
         TouchOut to;
-        applyTouch(to, b.padY, b.touchY, b.padDepth, b.snap, b.scale);
-        applyTouch(to, b.ribDst, b.ribbon, b.ribDepth, b.snap, b.scale);
-        const float basePos = motion_.follow(b.pos, b.lagSec, dt);
-        const float bowOpen = motion_.bowStep(b.pos, b.bowRel, dt);
+        if (b.padY != kTdPosition) applyTouch(to, b.padY, b.touchY, b.padDepth, b.snap, b.scale);
+        const float rawPos = clampv(b.pos + to.pos, 0.0f, 1.0f);
+        const float basePos = motion_.follow(rawPos, b.lagSec, dt);
+        const float bowOpen = motion_.bowStep(rawPos, b.bowRel, dt);
         share2_ = to.cloud2 ? to.share2 : 0.0f;
         pos2_ = to.cloud2 ? motion_.follow2(to.pos2, b.lagSec, dt) : 0.5f;
         float shownPos = basePos, shownSpray = clampv(b.spray + to.spray, 0.0f, 1.0f), shownTravel = b.sizeSec;
@@ -1214,6 +1226,24 @@ private:
     {
         if (touchKilled_.exchange(false) && getBool(kTouchPlay)) { set(kTouchPlay, 0.0f); notifyHostParameterChanged(kTouchPlay); }
         if (std::fabs(get(kMid) - 0.5f) > 1e-4f) { set(kMid, 0.5f); notifyHostParameterChanged(kMid); }
+        // pick-lists (drawn by the skin while Open List says which): close one once its choice changed, and after a
+        // load (reset() asks). The list's own Done key and a touch outside it close it too.
+        {
+            const int open = getInt(kOpenList);
+            const bool forced = closeLists_.exchange(false);
+            const int dst = open == 1 ? kPadY : kRibDst;
+            if (open != 0 && (forced || (open == listSeen_ && getInt(dst) != listValue_)))
+            {
+                set(kOpenList, 0.0f);
+                notifyHostParameterChanged(kOpenList);
+                listSeen_ = 0;
+            }
+            else if (open != listSeen_)
+            {
+                listSeen_ = open;
+                if (open > 0) listValue_ = getInt(dst);
+            }
+        }
         if (++markerTick_ % 2 != 0 || !getBool(kMarkers)) return;
         const float v[4] = { nowA_.load(std::memory_order_relaxed), loA_.load(std::memory_order_relaxed),
                              hiA_.load(std::memory_order_relaxed), now2A_.load(std::memory_order_relaxed) };
@@ -1490,6 +1520,8 @@ private:
     std::atomic<bool> touchKilled_{false};
     std::atomic<float> nowA_{0.25f}, loA_{0.2f}, hiA_{0.3f}, now2A_{0.5f};
     int markerTick_ = 0;
+    int listSeen_ = 0, listValue_ = 0;                  // the pick-list the worker last saw open, and its value then
+    std::atomic<bool> closeLists_{true};
 
     // worker
     std::string pluginDir_, userDir_;

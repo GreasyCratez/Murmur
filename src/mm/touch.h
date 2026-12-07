@@ -3,11 +3,13 @@
 // SPDX-License-Identifier: MIT
 //
 // The MPC host draws the surface and turns touches into parameter values (the plugin never sees a finger):
-//   pad     an XY pad over the waveform: X is the Position parameter itself, Y is "Touch Y" (0..1, rest 0.5);
-//   ribbon  an XY pad under the waveform: X is "Ribbon" (0..1, rest 0.5);
-//   orb     an XY pad over the orb: X is Spray, Y is Density (plain parameters, nothing to do here).
-// Y and the ribbon each go to one destination (TouchDst) by an amount (+ or -). Their rest value 0.5 means "no
-// change", so a Spring (the skin's ResetOnGestureEnd) brings the sound back to the knobs when the finger lifts.
+//   strip   the touch strip (0.3.0, where the waveform pad was): "Strip" (0..1, rest 0.5) goes to "Strip To". With
+//           Strip To = Position the skin binds the strip to the Position parameter itself (absolute: the knob
+//           follows the finger, as the old pad's X did) and the plugin ignores "Strip";
+//   ribbon  the thin strip under it: X is "Ribbon" (0..1, rest 0.5), it goes to "Ribbon To";
+//   cloud   an XY pad over the orb: X is Spray, Y is Density (plain parameters, nothing to do here).
+// The strip and the ribbon each go to one destination (TouchDst) by an amount (+ or -). Their rest value 0.5 means
+// "no change", so a Spring (the skin's ResetOnGestureEnd) brings the sound back to the knobs when the finger lifts.
 //
 // Flock Lag glides the cloud to a new Position (the flock follows the finger). Bow measures how fast Position moves
 // and opens the sound only while it moves, like a bow on a string or a hand on a tape reel.
@@ -21,16 +23,19 @@
 
 namespace mm {
 
+// Order is permanent (saved projects store the index): append only. Position was appended in 0.3.0.
 enum TouchDst { kTdOff = 0, kTdPitch, kTdSpeed, kTdCloud2, kTdSize, kTdDensity, kTdSpray, kTdPitchSpray, kTdCutoff,
-                kTdBlend, kTdReverse, kTdTone, kTdLevel, kNumTouchDst };
+                kTdBlend, kTdReverse, kTdTone, kTdLevel, kTdPosition, kNumTouchDst };
 
 // fx: Murmur FX has one source, so its "Blend" slot is the effect's Mix
 inline const char* const* touchDstNames(bool fx)
 {
     static const char* const inst[kNumTouchDst] = { "Off", "Pitch", "Speed", "Cloud 2", "Size", "Density", "Spray",
-                                                    "Pitch Spray", "Cutoff", "Blend", "Reverse", "Tone", "Level" };
+                                                    "Pitch Spray", "Cutoff", "Blend", "Reverse", "Tone", "Level",
+                                                    "Position" };
     static const char* const eff[kNumTouchDst] = { "Off", "Pitch", "Speed", "Cloud 2", "Size", "Density", "Spray",
-                                                   "Pitch Spray", "Cutoff", "Mix", "Reverse", "Tone", "Level" };
+                                                   "Pitch Spray", "Cutoff", "Mix", "Reverse", "Tone", "Level",
+                                                   "Position" };
     return fx ? eff : inst;
 }
 
@@ -42,6 +47,7 @@ struct TouchOut
 {
     float pitch = 0.0f, scan = 0.0f, size = 0.0f, density = 0.0f, spray = 0.0f, pitchSpray = 0.0f, cutoff = 0.0f,
           blend = 0.0f, reverse = 0.0f, tone = 0.0f, level = 0.0f;
+    float pos = 0.0f;       // Position offset (-1..1 of the source / history)
     bool cloud2 = false;
     float pos2 = 0.5f;      // where the second cloud reads (0..1)
     float share2 = 0.0f;    // the share of grains it takes (0..1)
@@ -73,6 +79,7 @@ inline void applyTouch(TouchOut& o, int dst, float u, float depth, int snap, int
         case kTdReverse: o.reverse += a; break;
         case kTdTone: o.tone += a; break;
         case kTdLevel: o.level += a; break;
+        case kTdPosition: o.pos += a; break;
         default: break;
     }
 }
@@ -95,6 +102,10 @@ inline void touchText(char* b, size_t n, int dst, float u, float depth, int snap
         }
         case kTdSpeed: std::snprintf(b, n, "Speed %+.2fx", (double)(a * 4.0f)); return;
         case kTdCloud2: std::snprintf(b, n, "Cloud 2 at %.0f%%", (double)(clampv(u, 0.0f, 1.0f) * 100.0f)); return;
+        case kTdPosition:
+            if (fx) std::snprintf(b, n, "Back %+.2f s", (double)(a * 10.0f));      // the effect's 10 s history
+            else std::snprintf(b, n, "Position %+.0f%%", (double)(a * 100.0f));
+            return;
         case kTdSize: case kTdDensity:
             std::snprintf(b, n, "%s x%.2f", nm, (double)std::exp2(a * (dst == kTdSize ? 3.0f : 4.0f))); return;
         default: std::snprintf(b, n, "%s %+.0f%%", nm, (double)(a * 100.0f)); return;

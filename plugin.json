@@ -1,7 +1,7 @@
 {
   "name": "Murmur",
   "manufacturer": "GreasyCratez",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "format": "vst2",
   "kind": "instrument",
   "uid": "Mrmr",

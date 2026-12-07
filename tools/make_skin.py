@@ -13,10 +13,16 @@ Rules every page follows (the same as the rest of the GreasyCratez family, all l
   * everything that never changes (labels, value pills, frames, hints, art) is painted into the page background;
   * the waveform is a row of film-strip columns the plugin writes; displays that are film strips (orb, LFO scope)
     are shielded, so nothing is changed by an accidental touch;
-  * the touch surface (0.2.0) is made of XY pads, the one live widget proven on the MPC for touch (TouchEQ's band
-    points): over the waveform (X = Position, Y = Touch Y), the ribbon under it, the orb (Spray, Density). Each has
-    a twin with ResetOnGestureEnd for the Spring setting, and the plugin's show / hide switches pick which is shown
-    (IndexedEnabling, also proven). Markers (display-only XY pads under a shield) show where the cloud reads.
+  * the touch surface is made of XY pads, the one live widget proven on the MPC for touch (TouchEQ's band points).
+    0.3.0: a touch strip where the waveform pad was (the instrument's real waveform stays inside it; the effect's
+    drawn history is gone) and the cloud pad (Spray across, Density up) framed like the strip so it reads as a touch
+    control too. 0.3.1 took the ribbon under the strip and the Steer / Bow keys out (they did not work on the MPC).
+    The strip has two pads: one on Position itself (shown while Strip To = Position)
+    and one on Strip (every other target). Pads that bend a target have a twin with ResetOnGestureEnd for the Spring
+    setting; the plugin's show / hide switches pick which is shown (IndexedEnabling / RangedEnabling, also proven).
+    Markers (display-only XY pads under a shield) show where the cloud reads;
+  * what the strip goes to is picked from the chip over it: a drawn pick-list (Open List = 1, a
+    dimming layer, one radio Button per target, a Done key), the house way, since the native MenuOverlay is blank.
 
 Usage:  make_skin.py murmur|fx <build/params.json> <out skins dir> [--preview <dir>] [--wave <wav for the preview>]
 """
@@ -61,16 +67,20 @@ CELL_H = K + 50
 PITCH = 140                # knob to knob in a row of four
 WAVE_COLS, WAVE_LEVELS = 160, 24
 COLW = 5                   # one waveform column (160 x 5 = 800)
-WAVE_H = 176
+WAVE_H = 184               # the touch strip's track (the instrument's waveform lives inside it)
 RAIL_H, RAIL_FRAMES = 18, 101
 KC = 56                    # compact knob: the Q-Link rows under the touch surface
 HERO_Y1 = 292              # the hero band ends here
-WX, WY = 262, 24           # the waveform (and the effect's history)
+WX, WY = 262, 58           # the touch strip (and the instrument's waveform in it)
 WW = COLW * WAVE_COLS
-RIB_Y, RIB_H = WY + WAVE_H + 14, 34
-ORB_C = (1166, 112)
-PUCK = 64                  # the pad's flock
-ORB = 168
+HEAD_Y = 37                # the header line over the strip and the cloud pad
+PAD_X, PAD_W = 1082, 176   # the cloud pad: the same top and height as the strip
+ORB_C = (PAD_X + PAD_W // 2, WY + WAVE_H // 2)
+PUCK = 64                  # the TOUCH page map's flock
+ORB = 132
+CHIP_W = 196               # a target chip (opens its pick-list)
+STRIP_LIGHT = (30, 76)     # the strip's light under the finger
+TD_POSITION = 13           # mm::kTdPosition: the last touch destination (Strip To = Position plays the knob itself)
 ORB_FRAMES, HALO_FRAMES = 48, 24
 SCOPE = (232, 72)
 BROWSE_LINES = 7
@@ -218,8 +228,7 @@ class Params:
 
 PR = None     # the Params of the plugin being drawn
 
-BIPOLAR = {"Scan", "Pitch", "Tune A", "Tune B", "Tilt", "Key Pos", "Fine", "Filter Env", "Pad Y Depth", "Ribbon Depth",
-           "Ribbon"} | {"Mod %d Amt" % i for i in range(1, 7)}
+BIPOLAR = {"Scan", "Pitch", "Tune A", "Tune B", "Tilt", "Key Pos", "Fine", "Filter Env", "Strip Depth"} | {"Mod %d Amt" % i for i in range(1, 7)}
 ENC_NAMES = {"Sample A", "Sample B", "Root Key", "Bend Range"}
 
 
@@ -262,8 +271,13 @@ class Lay:
         for i, c in enumerate(ch):
             self.key(name, x + i * (w + gap), y, w, h, labels[i] if labels else c, idx=i)
 
-    def text(self, name, x, y, w, h, size, just="left verticallyCentred", colour=TEXT):
-        self.w.append(dict(kind="text", param=name, x=x, y=y, w=w, h=h, size=size, just=just, colour=colour))
+    def text(self, name, x, y, w, h, size, just="left verticallyCentred", colour=TEXT, conds=(), excl=None):
+        self.w.append(dict(kind="text", param=name, x=x, y=y, w=w, h=h, size=size, just=just, colour=colour,
+                           conds=list(conds), excl=excl))
+
+    def chip(self, name, k, x, y, w, h):
+        """A target chip: shows the choice of `name`; touching it sets Open List to k (its pick-list)."""
+        self.w.append(dict(kind="chip", param=name, k=k, x=x, y=y, w=w, h=h))
 
     def wave(self, x, y):
         self.w.append(dict(kind="wave", param="Wave 001", x=x, y=y, w=COLW * WAVE_COLS, h=WAVE_H))
@@ -279,10 +293,11 @@ class Lay:
     def scope(self, name, x, y):
         self.w.append(dict(kind="scope", param=name, x=x, y=y, w=SCOPE[0], h=SCOPE[1]))
 
-    def pad(self, xparam, yparam, x, y, w, h, puck, on=None, spring=None, axis="y"):
-        """A live XY pad. on: the show / hide switch; spring: the switch that picks the ResetOnGestureEnd twin."""
+    def pad(self, xparam, yparam, x, y, w, h, puck, on=None, spring=None, axis="y", conds=(), excl=None):
+        """A live XY pad. on: the show / hide switch; spring: the switch that picks the ResetOnGestureEnd twin;
+        conds: more (param, idx or (lo, hi)) that must hold for it to show; excl: pads of one excl never show together."""
         self.w.append(dict(kind="pad", param=xparam, yparam=yparam, x=x, y=y, w=w, h=h, puck=puck, on=on, spring=spring,
-                           axis=axis))
+                           axis=axis, conds=list(conds), excl=excl))
 
     def mark(self, xparam, x, y, w, h, img, conds=()):
         """A display-only XY pad (x follows the parameter, y is Mid = 0.5): a marker over the waveform."""
@@ -291,9 +306,10 @@ class Lay:
     def shield(self, x, y, w, h):
         self.w.append(dict(kind="shield", param=None, x=x, y=y, w=w, h=h))
 
-    def cover(self, param, idx, x, y, w, h, img):
-        """A picture shown while the switch param is at idx (a hidden ribbon)."""
-        self.w.append(dict(kind="cover", param=param, idx=idx, x=x, y=y, w=w, h=h, img=img))
+    def cover(self, param, idx, x, y, w, h, img, conds=None):
+        """A picture shown while the switch param is at idx (a hidden zone), or while all conds hold."""
+        self.w.append(dict(kind="cover", param=param, idx=idx, x=x, y=y, w=w, h=h, img=img,
+                           conds=list(conds) if conds else [(param, idx)]))
 
     def bline(self, k, x, y, w, h):
         self.w.append(dict(kind="bline", param="Line %d" % k, pick="Pick %d" % k, x=x, y=y, w=w, h=h,
@@ -306,14 +322,24 @@ def bounds(wd):
     return wd["x"], wd["y"], wd["w"], wd["h"]
 
 
-TOUCH = ("knob", "key", "drag", "bline", "shield", "pad")
+TOUCH = ("knob", "key", "drag", "bline", "shield", "pad", "chip")
 
 
 def cond(name, idx):
-    """IndexedEnabling: valid while the switch / choice parameter `name` is at idx."""
+    """IndexedEnabling: valid while the switch / choice parameter `name` is at idx; idx (lo, hi): RangedEnabling."""
     p = PR[name]
     n = len(p["choices"]) if p["choices"] else 2
+    if isinstance(idx, tuple):
+        return "RangedEnabling/%d/%d/%d/%s" % (idx[0], idx[1], n, PR.H(name))
     return "IndexedEnabling/%d/%d/%s" % (idx, n, PR.H(name))
+
+
+def cond_holds(name, idx, value=None):
+    """For the previews: does (name, idx) hold at the parameter's default (or at `value`, a step index)?"""
+    p = PR[name]
+    n = len(p["choices"]) if p["choices"] else 2
+    cur = value if value is not None else int(round(p["default"] * (n - 1)))
+    return idx[0] <= cur <= idx[1] if isinstance(idx, tuple) else cur == idx
 
 
 # ---------------------------------------------------------------------------------------------------- shared pieces
@@ -335,44 +361,50 @@ def crow(L, band, side, title, names, labels=None, hint=None):
 
 
 def hero(L, which, logo, tagline):
-    """The top band: wordmark and keys, the touch surface (waveform or the effect's history, its markers, the pad),
-    the ribbon, the status line, the orb pad, the live readouts of Touch Y and the Ribbon."""
+    """The top band: wordmark and keys; the touch strip (the instrument's waveform and markers inside it) with its
+    target chip and live value; the cloud pad, framed like the strip."""
     L.section(10, 8, 1270, HERO_Y1)
     L.art("logo", 34, 52, logo)
     L.art("tagline", 36, 86, tagline)
+    pos = ("Strip To", TD_POSITION)
+    bend = ("Strip To", (0, TD_POSITION - 1))
+    # the strip: header (title, target chip, live value), the track
+    L.art("head", WX + 30, HEAD_Y, "Touch strip")
+    L.chip("Strip To", 1, WX + 160, HEAD_Y - 16, CHIP_W, 32)
+    L.text("Position", WX + WW - 330, HEAD_Y - 12, 330, 24, 17, "right verticallyCentred", LABEL, conds=[pos], excl="sv")
+    L.text("Strip", WX + WW - 330, HEAD_Y - 12, 330, 24, 17, "right verticallyCentred", LABEL, conds=[bend], excl="sv")
+    L.art("strip", WX, WY, WW, WAVE_H, which == "wave")
     if which == "wave":
         L.wave(WX, WY)
-    else:
-        L.art("history", WX, WY, WW, WAVE_H)
+    # the ends of the strip say what they mean: Position (the effect: now ... 10 s ago), or a bend (- / +)
+    if which != "wave":
+        L.cover("Strip To", TD_POSITION, WX, WY, WW, WAVE_H, "ends_pos.png", conds=[pos])
+    L.cover("Strip To", 0, WX, WY, WW, WAVE_H, "ends_bend.png", conds=[bend])
+    L.cover("Touch Strip", 0, WX, WY, WW, WAVE_H, "strip_off.png")
     # where the cloud reads: the window's edges, the beam, the second cloud (display only, under a shield). The
     # effect has no markers: they need the plugin to notify the host from a thread of its own, which it does not have.
     if which == "wave":
         lm = ("Live Markers", 1)
         L.mark("Win Lo", WX, WY, WW, WAVE_H, "mk_lo.png", [lm])
         L.mark("Win Hi", WX, WY, WW, WAVE_H, "mk_hi.png", [lm])
-        L.mark("Now 2", WX, WY, WW, WAVE_H, "mk_now2.png", [lm, ("Ribbon To", 3)])
-        L.mark("Now 2", WX, WY, WW, WAVE_H, "mk_now2.png", [lm, ("Pad Y", 3)])
+        L.mark("Now 2", WX, WY, WW, WAVE_H, "mk_now2.png", [lm, ("Strip To", 3)])
         L.mark("Now", WX, WY, WW, WAVE_H, "mk_now.png", [lm])
-    L.shield(WX - 10, WY - 10, WW + 20, WAVE_H + 20)
-    L.pad("Position", "Touch Y", WX, WY, WW, WAVE_H, "puck_pad.png", on="Pad", spring="Pad Spring", axis="y")
-    # the ribbon
-    L.art("ribbon", WX, RIB_Y, WW, RIB_H)
-    L.cover("Ribbon Strip", 0, WX, RIB_Y, WW, RIB_H, "rib_off.png")
-    L.shield(WX - 10, RIB_Y - 4, WW + 20, RIB_H + 8)
-    L.pad("Ribbon", "Ribbon Y", WX, RIB_Y, WW, RIB_H, "puck_rib.png", on="Ribbon Strip", spring="Ribbon Spring", axis="x")
+    L.shield(WX - 10, WY - 6, WW + 20, WAVE_H + 12)
+    # two pads, one shown at a time: on Position itself (absolute, the knob follows), or on Strip (a bend, springs)
+    L.pad("Position", "Ribbon Y", WX, WY, WW, WAVE_H, "puck_strip.png", on="Touch Strip", axis="x", conds=[pos], excl="strip")
+    L.pad("Strip", "Ribbon Y", WX, WY, WW, WAVE_H, "puck_strip.png", on="Touch Strip", spring="Strip Spring", axis="x",
+          conds=[bend], excl="strip")
     if which == "wave":
-        L.text("Status", WX, RIB_Y + RIB_H + 8, WW, 24, 17, "horizontallyCentred verticallyCentred", MUTED)
+        L.text("Status", WX, WY + WAVE_H + 12, WW, 24, 17, "horizontallyCentred verticallyCentred", MUTED)
     else:
-        L.art("hint_c", WX + WW // 2, RIB_Y + RIB_H + 20, "touch the history to reach back in time;  Freeze, then Bow, to scratch it")
-    # the orb: Density up, Spray across
+        L.art("hint_c", WX + WW // 2, WY + WAVE_H + 24, "pick what the strip plays;  on Position, Freeze it and drag to scratch the past")
+    # the cloud pad: Density up, Spray across, framed like the strip
+    L.art("head", PAD_X + 2, HEAD_Y, "Cloud pad")
+    L.art("cloudpad", PAD_X, WY, PAD_W, WAVE_H)
     L.orb(ORB_C[0], ORB_C[1], "Density", "Spray")
-    L.art("orbcap", ORB_C[0], ORB_C[1] + ORB // 2 + 12)
-    L.pad("Spray", "Density", ORB_C[0] - ORB // 2, ORB_C[1] - ORB // 2, ORB, ORB, "puck_orb.png", on="Orb Pad")
-    # live readouts
-    L.art("readcap", 1086, 238, "pad y")
-    L.text("Touch Y", 1140, 227, 118, 22, 16, "right verticallyCentred", LABEL)
-    L.art("readcap", 1086, 264, "ribbon")
-    L.text("Ribbon", 1140, 253, 118, 22, 16, "right verticallyCentred", LABEL)
+    L.cover("Cloud Pad", 0, PAD_X, WY, PAD_W, WAVE_H, "pad_off.png")
+    L.pad("Spray", "Density", PAD_X, WY, PAD_W, WAVE_H, "puck_orb.png", on="Cloud Pad")
+
 
 # ---------------------------------------------------------------------------------------------------- Murmur pages
 def m_hero(L, second):
@@ -382,8 +414,7 @@ def m_hero(L, second):
     L.art("caption", 36, 180, "Density" if second == "Sync" else "Samples")
     L.key(second, 100, 166, 112, 30, "Tempo Sync" if second == "Sync" else "Rescan")
     L.art("caption", 36, 214, "Touch")
-    L.keys("Pad Mode", 36, 226, 66, 32, gap=6, labels=["Steer", "Bow"])
-    L.key("Touch Play", 180, 226, 66, 32, "Play")
+    L.key("Touch Play", 36, 226, 176, 32, "Touch Play")
 
 
 def m_cloud(L):
@@ -409,43 +440,37 @@ def m_source(L):
 
 
 def m_touch(L, fx=False):
-    L.section(10, 8, 1270, 300, "Touch surface", "every zone can be hidden;  Touch Y and the Ribbon record as automation")
+    L.section(10, 8, 1270, 300, "Touch surface", "each zone can be hidden;  the Strip records as automation")
     L.art("touchmap", 34, 48, fx)
-    L.text("Pad Y", 196, 246, 150, 24, 18, "left verticallyCentred", TEXT)
-    L.text("Ribbon To", 482, 246, 150, 24, 18, "left verticallyCentred", TEXT)
+    L.text("Strip To", 196, 246, 150, 24, 18, "left verticallyCentred", TEXT)
     L.art("caption", 806, 60, "Show")
     if fx:
-        L.key("Pad", 806, 72, 140, 40, "Pad")
-        L.key("Ribbon Strip", 956, 72, 140, 40, "Ribbon")
-        L.key("Orb Pad", 1106, 72, 140, 40, "Orb Pad")
-        L.art("caption", 806, 140, "Freeze + Bow")
+        L.key("Touch Strip", 806, 72, 215, 40, "Strip")
+        L.key("Cloud Pad", 1031, 72, 215, 40, "Cloud Pad")
+        L.art("caption", 806, 140, "Freeze")
         L.key("Freeze", 806, 152, 440, 52, "Freeze", big=True)
-        L.art("note_s", 806, 230, ["Freeze holds the last ten seconds; with Bow the cloud",
-                                   "sounds only while you drag through them, like a record."])
+        L.art("note_s", 806, 230, ["Freeze holds the last ten seconds; with the strip",
+                                   "on Position, drag through them like a record."])
     else:
-        L.key("Pad", 806, 72, 104, 40, "Pad")
-        L.key("Ribbon Strip", 918, 72, 104, 40, "Ribbon")
-        L.key("Orb Pad", 1030, 72, 104, 40, "Orb Pad")
-        L.key("Live Markers", 1142, 72, 104, 40, "Markers")
+        L.key("Touch Strip", 806, 72, 140, 40, "Strip")
+        L.key("Cloud Pad", 956, 72, 140, 40, "Cloud")
+        L.key("Live Markers", 1106, 72, 140, 40, "Markers")
         L.art("caption", 806, 140, "Play from the screen")
         L.key("Touch Play", 806, 152, 440, 52, "Touch Play", big=True)
         L.art("note_s", 806, 230, ["A held note at the Root Key: the screen alone plays.",
-                                   "With Bow it sounds only while your finger moves."])
-    L.section(10, 308, 634, 620, "Pad", ("the history:  X reaches back,  Y goes where you send it" if fx else
-                                         "the waveform:  X moves the cloud,  Y goes where you send it"))
-    L.art("caption", 36, 370, "Mode")
-    L.keys("Pad Mode", 82, 352, 100, 36, labels=["Steer", "Bow"])
-    L.key("Pad Spring", 452, 352, 156, 36, "Y Springs Back")
-    L.art("hint", 36, 424, "Steer: the cloud follows (Flock Lag).  Bow: it sounds only while you move.")
-    row4(L, 10, 308, 634, ["Pad Y", "Pad Y Depth", "Flock Lag", "Bow Release"], cy_off=196,
-         labels=["Y Goes To", "Y Depth", "Flock Lag", "Bow Release"])
-    L.section(646, 308, 1270, 620, "Ribbon", "under the " + ("history" if fx else "waveform"))
-    L.art("caption", 672, 370, "Snap")
-    L.keys("Pitch Snap", 716, 352, 104, 36, labels=["Off", "Semitones", "Scale"])
-    L.key("Ribbon Spring", 1090, 352, 156, 36, "Springs Back")
-    L.art("hint", 672, 424, "Pitch, Speed, Cloud 2 (a second place to read), Size, Tone ...")
-    row4(L, 646, 308, 1270, ["Ribbon To", "Ribbon Depth", "Spray Scale", "Ribbon"], cy_off=196,
-         labels=["Goes To", "Depth", "Snap Scale", "Ribbon"])
+                                   "Turn it off again to play from the pads."])
+    L.section(10, 308, 634, 620, "Touch strip", "Position plays the knob;  the rest bend around theirs")
+    L.art("caption", 36, 370, "Snap")
+    L.keys("Pitch Snap", 82, 352, 104, 36, labels=["Off", "Semitones", "Scale"])
+    L.key("Strip Spring", 452, 352, 156, 36, "Springs Back")
+    L.art("hint", 36, 424, "Snap steps Pitch;  Flock Lag glides the cloud after you.")
+    row4(L, 10, 308, 634, ["Strip To", "Strip Depth", "Flock Lag", "Spray Scale"], cy_off=196,
+         labels=["Goes To", "Depth", "Flock Lag", "Snap Scale"])
+    L.section(646, 308, 1270, 620, "Cloud pad", "beside the strip")
+    L.art("note_s", 672, 380, ["Drag across: Spray, how scattered the grains are.",
+                               "Drag up: Density, how many grains there are.",
+                               "The two knobs follow your finger, and stay where you",
+                               "leave them. Hide the pad with Show above."])
 
 
 def m_load(L):
@@ -534,8 +559,7 @@ MURMUR_PAGES = [
                                                        ("Pitch", ["Pitch", "Pitch Spray", "Spray Scale", "Reverse"]),
                                                        ("Motion", ["Scan", "Time Jitter", "Pan Spray", "Gain Spray"]),
                                                        ("Voice", ["Blend", "Attack", "Release", "Level"])]),
-    dict(key="CLOUD", tab="TOUCH", lay=m_touch, groups=[("Pad", ["Pad Y", "Pad Y Depth", "Flock Lag", "Bow Release"]),
-                                                       ("Ribbon", ["Ribbon To", "Ribbon Depth", "Spray Scale", "Ribbon"])]),
+    dict(key="CLOUD", tab="TOUCH", lay=m_touch, groups=[("Strip", ["Strip To", "Strip Depth", "Flock Lag", "Spray Scale"])]),
     dict(key="SOURCE", tab="SOURCE", lay=m_source, groups=[("Samples", ["Sample A", "Tune A", "Sample B", "Tune B"]),
                                                           ("Blend", ["Blend", "Root Key", "Split Lo", "Split Hi"]),
                                                           ("Layers", ["Low", "Body", "Air", "Layer Spray"])]),
@@ -566,8 +590,6 @@ def f_grains(L):
     L.key("Freeze", 36, 110, 210, 46, "Freeze", big=True)
     L.key("Sync", 36, 166, 102, 30, "Sync")
     L.key("Kill Dry", 144, 166, 102, 30, "Kill Dry")
-    L.art("caption", 36, 214, "Touch")
-    L.keys("Pad Mode", 36, 226, 66, 32, gap=6, labels=["Steer", "Bow"])
     crow(L, 0, 0, "Cloud", ["Position", "Size", "Density", "Spray"], hint="how far back, how long, how many, how scattered")
     crow(L, 0, 1, "Pitch", ["Pitch", "Pitch Spray", "Spray Scale", "Reverse"], ["Pitch", "Pitch Spray", "Scale", "Reverse"],
          hint="spray snaps to the scale")
@@ -607,8 +629,7 @@ FX_PAGES = [
                                                           ("Pitch", ["Pitch", "Pitch Spray", "Spray Scale", "Reverse"]),
                                                           ("Motion", ["Scan", "Time Jitter", "Pan Spray", "Gain Spray"]),
                                                           ("Mix", ["Mix", "Feedback", "Duck", "Level"])]),
-    dict(key="GRAINS", tab="TOUCH", lay=f_touch, groups=[("Pad", ["Pad Y", "Pad Y Depth", "Flock Lag", "Bow Release"]),
-                                                        ("Ribbon", ["Ribbon To", "Ribbon Depth", "Spray Scale", "Ribbon"])]),
+    dict(key="GRAINS", tab="TOUCH", lay=f_touch, groups=[("Strip", ["Strip To", "Strip Depth", "Flock Lag", "Spray Scale"])]),
     dict(key="SHAPE", tab="SHAPE", lay=f_shape, groups=[("Window", ["Sides", "Tilt", "Curve", "Size"]),
                                                        ("Tone", ["Cutoff", "Resonance", "Drift", "Width"])]),
     dict(key="SPACE", tab="SPACE", lay=f_space, groups=[("Delay", ["Delay Time", "Delay Fdbk", "Delay Tone", "Delay Mix"]),
@@ -644,11 +665,13 @@ def page_layout(pg):
             bx, by, bw, bh = bounds(wd)
             assert bx >= x1 or bx + bw <= x0 or by >= y1 or by + bh <= y0, \
                 "%s: the %s frame cuts %s %s" % (pg["tab"], gname, wd["kind"], wd["param"])
-    allw = [wd for wd in L.w if wd["kind"] in ("knob", "key", "bline", "text", "drag", "pad")]
+    allw = [wd for wd in L.w if wd["kind"] in ("knob", "key", "bline", "text", "drag", "pad", "chip")]
     for i, a in enumerate(allw):
         ax, ay, aw, ah = bounds(a)
         assert ax >= 0 and ay >= 0 and ax + aw <= W and ay + ah <= HT, "%s: %s %s is off the page" % (pg["tab"], a["kind"], a["param"])
         for b in allw[i + 1:]:
+            if a.get("excl") and a.get("excl") == b.get("excl"):
+                continue                      # shown one at a time (conditions that exclude each other)
             bx, by, bw, bh = bounds(b)
             assert ax >= bx + bw or bx >= ax + aw or ay >= by + bh or by >= ay + ah, \
                 "%s: %s %s overlaps %s %s" % (pg["tab"], a["kind"], a["param"], b["kind"], b["param"])
@@ -780,7 +803,7 @@ def wave_frame(col, value):
     px = im.load()
     for y in range(WAVE_H // 2 - half, WAVE_H // 2 + half):
         u = abs(y - WAVE_H / 2.0 + 0.5) / max(1.0, half)
-        a = int(250 - 120 * u ** 1.5)
+        a = int((250 - 120 * u ** 1.5) * WAVE_ALPHA)
         for x in range(COLW - 1):
             px[x, y] = rgba(c, a)
     return im
@@ -794,6 +817,7 @@ def wave_strip(col):
 
 
 WAVE_TINTS = 20          # colour steps across the waveform (8 columns each)
+WAVE_ALPHA = 0.62        # the waveform sits inside the strip, under the finger's light
 
 
 def wave_window(im, x, y, w, h):
@@ -937,18 +961,6 @@ def puck_pad_img():
     return big.resize((PUCK, PUCK), Image.LANCZOS)
 
 
-def puck_rib_img():
-    """The ribbon's light: a short glowing bar where the finger is."""
-    w, h, S = 22, RIB_H, 4
-    big = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(big)
-    c = w * S / 2.0
-    d.rounded_rectangle([c - S * 5, S * 3, c + S * 5, h * S - S * 3], radius=S * 5, fill=rgba(aur(0.45), 150))
-    g = big.filter(ImageFilter.GaussianBlur(S * 3))
-    big = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(big)
-    d.rounded_rectangle([c - S * 2, S * 6, c + S * 2, h * S - S * 6], radius=S * 2, fill=(255, 255, 255, 235))
-    return Image.alpha_composite(g, big).resize((w, h), Image.LANCZOS)
 
 
 def puck_orb_img():
@@ -962,29 +974,174 @@ def puck_orb_img():
     return Image.alpha_composite(g, big).resize((w, w), Image.LANCZOS)
 
 
-def rib_off_strip(w, h):
-    """What stands in for a hidden ribbon (two equal frames: a film strip needs two)."""
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    im.alpha_composite(rounded(w, h, h // 2, INK_BOT, outline=(255, 255, 255, 14)), (0, 0))
-    label(im, (w / 2, h / 2), "ribbon hidden  -  show it on the TOUCH page", 14, FAINT, "mm", FONT_MED)
+
+
+def two_frames(im):
+    """A film strip of two equal frames (a Knob film strip needs two) for a picture shown under a condition."""
+    w, h = im.size
     strip = Image.new("RGBA", (w, h * 2), (0, 0, 0, 0))
     strip.paste(im, (0, 0))
     strip.paste(im, (0, h))
     return strip
 
 
-def ribbon_paint(im, x, y, w, h):
-    """The ribbon's track: a dark pill, 24 fine steps (a semitone each at the default depth), the centre marked."""
-    im.alpha_composite(rounded(w + 12, h + 8, (h + 8) // 2, PILL, outline=(255, 255, 255, 30)), (x - 6, y - 4))
+def hidden_strip(w, h, text):
+    """What stands in for a hidden strip or pad."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    im.alpha_composite(rounded(w + 4, h + 4, 14, INK_BOT, outline=(255, 255, 255, 14)), (-2, -2))
+    label(im, (w / 2, h / 2), text, 14, FAINT, "mm", FONT_MED)
+    return two_frames(im)
+
+
+def ends_img(w, h, left, right, centre=None):
+    """Captions at the strip's two ends (and its rest point), shown while the strip's target matches."""
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    label(im, (14, 16), left, 14, MUTED, "lm", FONT_MED)
+    label(im, (w - 14, 16), right, 14, MUTED, "rm", FONT_MED)
+    if centre:
+        label(im, (w / 2, h - 22), centre, 12, FAINT, "mm", FONT_MED)
+    return two_frames(im)
+
+
+def puck_strip_img():
+    """The strip's light: a soft aurora capsule where the finger is, a bright core."""
+    w, h = STRIP_LIGHT
+    S = 4
+    big = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    c = w * S / 2.0
+    d.rounded_rectangle([c - S * 8, S * 4, c + S * 8, h * S - S * 4], radius=S * 8, fill=rgba(aur(0.45), 150))
+    g = big.filter(ImageFilter.GaussianBlur(S * 4))
+    big = Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(big)
+    d.rounded_rectangle([c - S * 2.2, S * 14, c + S * 2.2, h * S - S * 14], radius=S * 2, fill=(255, 255, 255, 240))
+    return Image.alpha_composite(g, big).resize((w, h), Image.LANCZOS)
+
+
+def touch_track(im, x, y, w, h):
+    """The house look of a touch surface: a dark well with a hairline, a faint aurora breath along it."""
+    im.alpha_composite(rounded(w + 20, h + 12, 16, PILL, outline=(255, 255, 255, 34)), (x - 10, y - 6))
+    g = layer()
+    gd = ImageDraw.Draw(g)
+    for k in range(24):
+        t = k / 23.0
+        gd.ellipse([x + t * w - 50, y + h * 0.5 - 30, x + t * w + 50, y + h * 0.5 + 30], fill=rgba(aur(t), 7))
+    im.alpha_composite(g.filter(ImageFilter.GaussianBlur(26)))
+
+
+def strip_paint(im, x, y, w, h, wave):
+    """The touch strip: a dark aurora track. 24 steps on its top and bottom edges, the rest point marked."""
+    touch_track(im, x, y, w, h)
+    if not wave:
+        # the groove the light runs in: a glass tube lit faintly with the aurora, end to end
+        gh, gx0, gx1 = 30, x + 18, x + w - 18
+        gy = y + (h - gh) // 2
+        tube = Image.new("RGBA", (gx1 - gx0, gh), (0, 0, 0, 0))
+        tp = tube.load()
+        for xx in range(gx1 - gx0):
+            c = aur(xx / float(gx1 - gx0 - 1))
+            for yy in range(gh):
+                v = 1.0 - abs(yy - (gh - 1) / 2.0) / (gh / 2.0)
+                tp[xx, yy] = rgba(c, int(14 + 46 * v ** 1.6))
+        m = Image.new("L", tube.size, 0)
+        ImageDraw.Draw(m).rounded_rectangle([0, 0, tube.size[0] - 1, gh - 1], radius=gh // 2, fill=255)
+        tube.putalpha(Image.composite(tube.getchannel("A"), Image.new("L", tube.size, 0), m))
+        g = layer()
+        g.alpha_composite(tube, (gx0, gy))
+        im.alpha_composite(g.filter(ImageFilter.GaussianBlur(10)))
+        im.alpha_composite(g)
+        Blend(im).rounded_rectangle([gx0, gy, gx1, gy + gh], radius=gh // 2, outline=(255, 255, 255, 30), width=1)
     d = Blend(im)
-    cy = y + h / 2.0
     for k in range(25):
         xx = x + w * k / 24.0
         if k == 12:
-            d.line([(xx, y + 5), (xx, y + h - 5)], fill=rgba(aur(0.3), 150), width=2)
-        else:
-            tall = 7 if k % 12 == 0 else (5 if k % 2 == 0 else 3)
-            d.line([(xx, cy - tall), (xx, cy + tall)], fill=(255, 255, 255, 34 if k % 12 else 60), width=1)
+            d.line([(xx, y + 4), (xx, y + h - 4)], fill=rgba(aur(0.3), 46), width=1)
+            for yy in (y + 4, y + h - 16):
+                d.line([(xx, yy), (xx, yy + 12)], fill=rgba(aur(0.3), 170), width=2)
+            continue
+        tall = 10 if k % 12 == 0 else (7 if k % 2 == 0 else 4)
+        a = 60 if k % 12 == 0 else 34
+        d.line([(xx, y + 4), (xx, y + 4 + tall)], fill=(255, 255, 255, a), width=1)
+        d.line([(xx, y + h - 4 - tall), (xx, y + h - 4)], fill=(255, 255, 255, a), width=1)
+
+
+def cloudpad_paint(im, x, y, w, h):
+    """The cloud pad framed like the strip: the same well and steps on its bottom and left edges, the axes named."""
+    touch_track(im, x, y, w, h)
+    d = Blend(im)
+    cx, cy = x + w / 2.0, y + h / 2.0
+    for k in range(13):
+        xx = x + 10 + (w - 20) * k / 12.0
+        tall = 9 if k in (0, 6, 12) else (6 if k % 2 == 0 else 3)
+        d.line([(xx, y + h - 4 - tall), (xx, y + h - 4)], fill=(255, 255, 255, 60 if k == 6 else 34), width=1)
+    for k in range(11):
+        yy = y + 8 + (h - 16) * k / 10.0
+        tall = 9 if k in (0, 5, 10) else (6 if k % 2 == 0 else 3)
+        d.line([(x + 4, yy), (x + 4 + tall, yy)], fill=(255, 255, 255, 60 if k == 5 else 34), width=1)
+    d.line([(cx - 6, cy), (cx + 6, cy)], fill=rgba(aur(0.3), 90), width=1)
+    d.line([(cx, cy - 6), (cx, cy + 6)], fill=rgba(aur(0.3), 90), width=1)
+    label(im, (x + 20, y + 14), "density", 12, FAINT, "lm", FONT_MED)
+    label(im, (x + w - 22, y + h - 20), "spray", 12, FAINT, "rm", FONT_MED)
+    d = Blend(im)
+    d.polygon([(x + 12, y + 9), (x + 8, y + 16), (x + 16, y + 16)], fill=(255, 255, 255, 70))                # up
+    d.polygon([(x + w - 10, y + h - 20), (x + w - 17, y + h - 24), (x + w - 17, y + h - 16)], fill=(255, 255, 255, 70))  # across
+
+
+def head_paint(im, x, y, title):
+    """A header over a touch surface: the sections' dot and caps."""
+    Blend(im).ellipse([x, y - 3, x + 6, y + 3], fill=rgba(aur(0.1)))
+    caps(im, (x + 14, y), title, 13, MUTED)
+
+
+def chip_paint(im, wd):
+    """A target chip as painted on the page: a key's pill with a caret, the live name is a Label over it."""
+    x, y, w, h = wd["x"], wd["y"], wd["w"], wd["h"]
+    im.alpha_composite(rounded(w, h, h // 2, PILL, outline=(255, 255, 255, 46)), (x, y))
+    d = Blend(im)
+    d.ellipse([x + h / 2 - 2.6, y + h / 2 - 2.6, x + h / 2 + 2.6, y + h / 2 + 2.6], fill=rgba(aur(0.3), 170))
+    cx, cy = x + w - 18, y + h / 2.0
+    d.polygon([(cx - 5, cy - 2), (cx + 5, cy - 2), (cx, cy + 4)], fill=rgba(aur(0.3), 210))
+    d.line([(x + w - 34, y + 8), (x + w - 34, y + h - 8)], fill=(255, 255, 255, 24), width=1)
+
+
+# ---- the pick-list over the hero (Open List = k shows list k)
+LIST_ORDER = [TD_POSITION, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0]   # Position first, Off last (values: TouchDst)
+LIST_COLS, LIST_CH, LIST_GAP, LIST_PAD, LIST_HEAD = 7, 52, 8, 16, 58
+LIST_DONE = (112, 36)
+LIST_TITLES = {1: "Touch strip goes to"}
+LIST_HINTS = {1: "Position plays the knob itself;  the rest bend around their knob"}
+
+
+def list_geom():
+    cw = (WW + PAD_X + PAD_W - WX - WW - 2 * LIST_PAD - (LIST_COLS - 1) * LIST_GAP) // LIST_COLS
+    pw = 2 * LIST_PAD + LIST_COLS * cw + (LIST_COLS - 1) * LIST_GAP
+    rows = (len(LIST_ORDER) + LIST_COLS - 1) // LIST_COLS
+    ph = LIST_HEAD + rows * LIST_CH + (rows - 1) * LIST_GAP + LIST_PAD
+    px = WX + ((PAD_X + PAD_W - WX) - pw) // 2
+    py = WY + WAVE_H // 2 - ph // 2
+    cells = [(px + LIST_PAD + (j % LIST_COLS) * (cw + LIST_GAP), py + LIST_HEAD + (j // LIST_COLS) * (LIST_CH + LIST_GAP))
+             for j in range(len(LIST_ORDER))]
+    return dict(px=px, py=py, pw=pw, ph=ph, cw=cw, cells=cells,
+                done=(px + pw - LIST_PAD - LIST_DONE[0], py + (LIST_HEAD - LIST_DONE[1]) // 2 - 2))
+
+
+def list_panel(k, names):
+    """The panel of one pick-list: title, a hint, the targets in their cells, a Done key (Buttons lie over them)."""
+    g = list_geom()
+    im = Image.new("RGBA", (g["pw"], g["ph"]), (0, 0, 0, 0))
+    im.alpha_composite(rounded(g["pw"], g["ph"], 18, PANEL, outline=rgba(aur(0.3), 110), alpha=250))
+    head_paint(im, LIST_PAD + 4, LIST_HEAD // 2 - 2, LIST_TITLES[k])
+    label(im, (LIST_PAD + 220, LIST_HEAD // 2 - 2), LIST_HINTS[k], 14, FAINT, "lm", FONT_MED)
+    for j, v in enumerate(LIST_ORDER):
+        x, y = g["cells"][j][0] - g["px"], g["cells"][j][1] - g["py"]
+        im.alpha_composite(rounded(g["cw"], LIST_CH, LIST_CH // 2, PILL, outline=(255, 255, 255, 40)), (x, y))
+        label(im, (x + g["cw"] / 2, y + LIST_CH / 2), names[v], 18, TEXT if v else MUTED)
+    dx, dy = g["done"][0] - g["px"], g["done"][1] - g["py"]
+    im.alpha_composite(rounded(LIST_DONE[0], LIST_DONE[1], LIST_DONE[1] // 2, PILL, outline=(255, 255, 255, 46)), (dx, dy))
+    label(im, (dx + LIST_DONE[0] / 2, dy + LIST_DONE[1] / 2), "Done", 16, TEXT)
+    return im
+
+
 
 
 def arrow2(d, a, b, col, head=7):
@@ -998,55 +1155,34 @@ def arrow2(d, a, b, col, head=7):
 
 
 def draw_touchmap(im, x0, y0, fx=False):
-    """The TOUCH page's map of the surface: the pad over the waveform, the ribbon, the orb, what each axis does."""
-    bx, by, bw, bh = x0 + 80, y0 + 12, 470, 118
-    im.alpha_composite(rounded(bw + 16, bh + 16, 12, PILL, outline=(255, 255, 255, 26)), (bx - 8, by - 8))
+    """The TOUCH page's map of the surface: the strip (the instrument's waveform in it) and the cloud pad."""
+    bx, by, bw, bh = x0 + 80, y0 + 12, 470, 128
+    strip_paint(im, bx, by, bw, bh, not fx)
     d = Blend(im)
-    rnd = random.Random(4)
-    for c in range(94):
-        t = c / 94.0
-        a = (0.25 + 0.6 * abs(math.sin(t * 6.3)) * math.exp(-t * 0.8)) * (0.85 + 0.3 * rnd.random())
-        half = max(1, int(a * (bh / 2 - 8)))
-        d.rectangle([bx + c * 5, by + bh // 2 - half, bx + c * 5 + 3, by + bh // 2 + half], fill=rgba(aur(t), 90))
-    # the window and the beam (the instrument's live markers), then the flock under a finger
-    px_ = bx + 0.36 * bw
     if not fx:
-        d.line([(px_ - 26, by + 8), (px_ - 26, by + bh - 8)], fill=rgba(aur(0.1), 120), width=1)
-        d.line([(px_ + 44, by + 8), (px_ + 44, by + bh - 8)], fill=rgba(aur(0.85), 120), width=1)
-        im.alpha_composite(beam_img(14, bh, (236, 232, 255)), (int(px_) - 7, by))
-    pk = puck_pad_img().resize((48, 48), Image.LANCZOS)
-    im.alpha_composite(pk, (int(px_) - 24, by + int(bh * 0.38) - 24))
-    d = Blend(im)
+        rnd = random.Random(4)
+        for c in range(94):
+            t = c / 94.0
+            a = (0.25 + 0.6 * abs(math.sin(t * 6.3)) * math.exp(-t * 0.8)) * (0.85 + 0.3 * rnd.random())
+            half = max(1, int(a * (bh / 2 - 14)))
+            d.rectangle([bx + c * 5, by + bh // 2 - half, bx + c * 5 + 3, by + bh // 2 + half], fill=rgba(aur(t), 60))
+    lt = puck_strip_img().resize((24, 60), Image.LANCZOS)
+    im.alpha_composite(lt, (int(bx + 0.36 * bw) - 12, by + bh // 2 - 30))
     col = (255, 255, 255, 110)
-    arrow2(d, (x0 + 50, by + 6), (x0 + 50, by + bh - 6), col)
-    label(im, (x0 + 30, by + bh / 2), "Y", 18, LABEL)
-    arrow2(Blend(im), (bx + 6, by + bh + 22), (bx + bw - 6, by + bh + 22), col)
-    im.alpha_composite(rounded(190, 22, 11, INK_BOT), (int(bx + bw / 2 - 95), by + bh + 11))
-    label(im, (bx + bw / 2, by + bh + 22), "X   how far back" if fx else "X   Position", 16, LABEL)
-    # the ribbon
-    ry = by + bh + 42
-    im.alpha_composite(rounded(bw, 22, 11, PILL, outline=(255, 255, 255, 30)), (bx, ry))
-    d = Blend(im)
-    for k in range(25):
-        xx = bx + bw * k / 24.0
-        d.line([(xx, ry + 7), (xx, ry + 15)], fill=(255, 255, 255, 40 if k != 12 else 110), width=1)
-    pr = puck_rib_img().resize((16, 22), Image.LANCZOS)
-    im.alpha_composite(pr, (int(bx + bw * 0.71) - 8, ry))
-    # where Y and the ribbon go (the live names are Labels over this)
-    caps(im, (bx, ry + 38), "Y goes to", 12, FAINT)
-    caps(im, (bx + 246, ry + 38), "Ribbon goes to", 12, FAINT)
-    # the orb
-    ox, oy = x0 + 660, by + bh // 2
-    halo = halo_strip().crop((0, 10 * ORB, ORB, 11 * ORB)).resize((120, 120), Image.LANCZOS)
-    im.alpha_composite(halo, (ox - 60, oy - 60))
-    orb = orb_strip().crop((0, 22 * ORB, ORB, 23 * ORB)).resize((120, 120), Image.LANCZOS)
-    im.alpha_composite(orb, (ox - 60, oy - 60))
-    d = Blend(im)
-    arrow2(d, (ox, oy - 70), (ox, oy + 70), col)
-    arrow2(d, (ox - 74, oy), (ox + 74, oy), col)
-    label(im, (ox, oy - 84), "Density", 15, LABEL)
-    label(im, (ox + 84, oy), "Spray", 15, LABEL, "lm")
-    label(im, (ox, oy + 96), "the orb", 14, FAINT, "mm", FONT_MED)
+    arrow2(Blend(im), (bx + 6, by + bh + 20), (bx + bw - 6, by + bh + 20), col)
+    im.alpha_composite(rounded(250, 22, 11, INK_BOT), (int(bx + bw / 2 - 125), by + bh + 9))
+    label(im, (bx + bw / 2, by + bh + 20), "the strip:  Position, or a target", 16, LABEL)
+    # where the strip goes (the live name is a Label beside this)
+    caps(im, (x0 + 154, y0 + 210), "Strip goes to", 12, FAINT, "rm")
+    # the cloud pad
+    pw_, ph_ = 150, 124
+    ox, oy = x0 + 660, by + bh // 2 + 14
+    cloudpad_paint(im, ox - pw_ // 2, oy - ph_ // 2, pw_, ph_)
+    halo = halo_strip().crop((0, 10 * ORB, ORB, 11 * ORB)).resize((104, 104), Image.LANCZOS)
+    im.alpha_composite(halo, (ox - 52, oy - 52))
+    orb = orb_strip().crop((0, 22 * ORB, ORB, 23 * ORB)).resize((104, 104), Image.LANCZOS)
+    im.alpha_composite(orb, (ox - 52, oy - 52))
+    label(im, (ox, oy + ph_ // 2 + 22), "the cloud pad", 14, FAINT, "mm", FONT_MED)
 
 
 LFO_SHAPES = ["Sine", "Triangle", "Saw Up", "Saw Down", "Square", "Sample+Hold", "Drift"]
@@ -1312,10 +1448,12 @@ def draw_bg(L):
             draw_echoes(im, op[1], op[2], 34, 34)
         elif k == "history":
             draw_history(im, op[1], op[2], op[3], op[4])
-        elif k == "orbcap":
-            label(im, (op[1], op[2]), "touch:  up  density   across  spray", 13, FAINT, "mm", FONT_MED)
-        elif k == "ribbon":
-            ribbon_paint(im, op[1], op[2], op[3], op[4])
+        elif k == "strip":
+            strip_paint(im, op[1], op[2], op[3], op[4], op[5])
+        elif k == "cloudpad":
+            cloudpad_paint(im, op[1], op[2], op[3], op[4])
+        elif k == "head":
+            head_paint(im, op[1], op[2], op[3])
         elif k == "readcap":
             caps(im, (op[1], op[2]), op[3], 11, FAINT)
         elif k == "touchmap":
@@ -1350,8 +1488,8 @@ def draw_bg(L):
                 im.alpha_composite(rounded(pw, 26, 13, PILL, outline=(255, 255, 255, 24)), (cx - pw // 2, top + wd["pill"]))
         elif k == "key":
             key_paint(im, wd)
-        elif k == "wave":
-            wave_window(im, wd["x"], wd["y"], wd["w"], wd["h"])
+        elif k == "chip":
+            chip_paint(im, wd)
         elif k == "rail":
             rail_paint(im, wd["x"], wd["y"], wd["w"])
         elif k == "scope":
@@ -1425,6 +1563,9 @@ def key_imgs(wd):
     return "key_on_%s.png" % tag, "key_off_%s.png" % tag
 
 
+NLIST = 3        # values of Open List: 0 closed, 1 the strip's list (2 was the ribbon's, removed in 0.3.1)
+
+
 def build(pages_w, out_dir, program_qlinks):
     defs, seen = [], set()
     for _, L, _, _ in pages_w:
@@ -1446,7 +1587,7 @@ def build(pages_w, out_dir, program_qlinks):
     def children(L):
         """Layers, bottom to top: controls and displays, markers, shields, live pads."""
         ch, marks, pads = [], [], []
-        shields = []
+        shields, chips = [], []
         for i, wd in enumerate(L.w):
             k = wd["kind"]
             if k == "shield":
@@ -1462,7 +1603,17 @@ def build(pages_w, out_dir, program_qlinks):
                 on, off = key_imgs(wd)
                 ch.append(entry(nm, "Button", button_data(on, off, wd["idx"], wd["n"]), b, "No", "Hide", "Always", remap=remap))
             elif k == "text":
-                ch.append(entry(nm, "Label", tlabel(argb(wd["colour"]), float(wd["size"]), wd["just"]), b, "No", "Show", "Always", remap=remap))
+                ch.append(entry(nm, "Label", tlabel(argb(wd["colour"]), float(wd["size"]), wd["just"]), b, "No", "Show", "Always", remap=remap,
+                                invalidating=[cond(n, ix) for n, ix in wd["conds"]] or None))
+            elif k == "chip":
+                # the live name (inset past the dot, short of the caret), then a clear key on Open List over it
+                ch.append(entry(nm, "Label", tlabel(argb(TEXT), 17.0, "left verticallyCentred"),
+                                "%d %d %d %d" % (wd["x"] + wd["h"] - 2, wd["y"], wd["w"] - wd["h"] - 36, wd["h"]), "No", "Show", "Always",
+                                remap=remap))
+                on = "chip_on_%dx%d.png" % (wd["w"], wd["h"])
+                ch.append(entry(nm + " open", "Button", button_data(on, "clear_%dx%d.png" % (wd["w"], wd["h"]), wd["k"], NLIST),
+                                b, "No", "Hide", "Always", remap=[("Data", PR.H("Open List"))]))
+                chips.append(wd)
             elif k == "wave":
                 for c in range(WAVE_COLS):
                     tint = c * WAVE_TINTS // WAVE_COLS
@@ -1489,7 +1640,7 @@ def build(pages_w, out_dir, program_qlinks):
                                    invalidating=[cond(n, ix) for n, ix in wd["conds"]] or None))
             elif k == "cover":
                 ch.append(entry(nm, "Knob", knob_filmstrip_data(wd["img"], 2), b, "No", "Hide", "Always", remap=remap,
-                                invalidating=[cond(wd["param"], wd["idx"])]))
+                                invalidating=[cond(n, ix) for n, ix in wd["conds"]]))
             elif k == "pad":
                 # a pad per Spring state (the twin resets its axis when the finger lifts); the show switch hides both
                 for st in ((0, 1) if wd["spring"] else (None,)):
@@ -1505,7 +1656,8 @@ def build(pages_w, out_dir, program_qlinks):
                         defs.append((dn, component_definition([], [entry("pad", "XYPad", xy(xh, yh, wd["puck"]),
                                                                          "0 0 %d %d" % (wd["w"], wd["h"]), "No", "Show", "Always")],
                                                               "00000000")))
-                    inv = ([cond(wd["on"], 1)] if wd["on"] else []) + ([cond(wd["spring"], st)] if st is not None else [])
+                    inv = (([cond(wd["on"], 1)] if wd["on"] else []) + ([cond(wd["spring"], st)] if st is not None else [])
+                           + [cond(n, ix) for n, ix in wd["conds"]])
                     pads.append(entry("%s %d" % (dn, i), dn, obj(("version", 1), ("handleName", "Data")), b, "No", "Show", "Always",
                                       invalidating=inv or None))
             elif k == "bline":
@@ -1516,7 +1668,27 @@ def build(pages_w, out_dir, program_qlinks):
         ch += marks
         for j, sb in enumerate(shields):
             ch.append(entry("shield %d" % j, "touchShield", obj(("version", 1), ("handleName", "Data")), sb, "No", "Show", "Always"))
-        return ch + pads
+        # the pick-lists, last = on top of everything; each shows only while Open List names it
+        lists = []
+        g = list_geom()
+        ropen = [("Data", PR.H("Open List"))]
+        for wd in chips:
+            k_open = wd["k"]
+            vis = [cond("Open List", k_open)]
+            n = len(PR[wd["param"]]["choices"])
+            lists.append(entry("list %d dim" % k_open, "Button", button_data("list_dim.png", "list_dim.png", 0, NLIST), "0 0 %d %d" % (W, HT),
+                               "No", "Hide", "Always", remap=ropen, invalidating=vis))
+            lists.append(entry("list %d panel" % k_open, "Button", button_data("list_%d.png" % k_open, "list_%d.png" % k_open, k_open, NLIST),
+                               "%d %d %d %d" % (g["px"], g["py"], g["pw"], g["ph"]), "No", "Hide", "Always", remap=ropen, invalidating=vis))
+            for j, v in enumerate(LIST_ORDER):
+                cx_, cy_ = g["cells"][j]
+                lists.append(entry("list %d %d" % (k_open, v), "Button", button_data("opt_on.png", "opt_off.png", v, n),
+                                   "%d %d %d %d" % (cx_, cy_, g["cw"], LIST_CH), "No", "Hide", "Always",
+                                   remap=[("Data", PR.H(wd["param"]))], invalidating=vis))
+            lists.append(entry("list %d done" % k_open, "Button", button_data("done_on.png", "done_off.png", 0, NLIST),
+                               "%d %d %d %d" % (g["done"][0], g["done"][1], LIST_DONE[0], LIST_DONE[1]), "No", "Hide", "Always",
+                               remap=ropen, invalidating=vis))
+        return ch + pads + lists
 
     keys = []
     for pg, _, _, _ in pages_w:
@@ -1585,7 +1757,7 @@ DEMO_LINES = ["[ Built-in Sources ]", "[ Field Recordings ]", "[ Vocals ]", "Cho
               "Night Train.wav", "Piano Felt C3.wav"]
 
 
-def preview(bg, L, assets, qrect, wave_cols):
+def preview(bg, L, assets, qrect, wave_cols, open_list=0):
     im = bg.convert("RGBA")
     d = ImageDraw.Draw(im, "RGBA")
     tw = font(FONT_SEMI, 17)
@@ -1609,12 +1781,19 @@ def preview(bg, L, assets, qrect, wave_cols):
             on, off = key_imgs(wd)
             im.alpha_composite(assets[on if lit else off], (x, y))
         elif k == "text":
+            if not all(cond_holds(n, ix) for n, ix in wd["conds"]):
+                continue
             s = {"Status": "A: Glass Pad   8.00 s  stereo  44.1 kHz", "Path": "/media/MPC-SSD/Murmur Samples"}.get(wd["param"], p["display"])
-            if wd["param"] in ("Pad Y", "Ribbon To"):
+            if wd["param"] in ("Strip To", "Ribbon To"):
                 s = p["choices"][int(round(p["default"] * (len(p["choices"]) - 1)))]
-            anchor = "mm" if "horizontallyCentred" in wd["just"] else "lm"
-            d.text((x + w // 2 if anchor == "mm" else x, y + h // 2), s, font=font(FONT_SEMI, int(wd["size"] * 0.92)),
-                   fill=rgba(wd["colour"]), anchor=anchor)
+            anchor = "mm" if "horizontallyCentred" in wd["just"] else ("rm" if wd["just"].startswith("right") else "lm")
+            ax = {"mm": x + w // 2, "rm": x + w, "lm": x}[anchor]
+            d.text((ax, y + h // 2), s, font=font(FONT_SEMI, int(wd["size"] * 0.92)), fill=rgba(wd["colour"]), anchor=anchor)
+        elif k == "chip":
+            s = p["choices"][int(round(p["default"] * (len(p["choices"]) - 1)))]
+            d.text((x + h - 2, y + h // 2), s, font=font(FONT_SEMI, 16), fill=rgba(TEXT), anchor="lm")
+            if open_list == wd["k"]:
+                im.alpha_composite(assets["chip_on_%dx%d.png" % (w, h)], (x, y))
         elif k == "bline":
             n = int(wd["param"].split()[-1])
             d.text((x + 22, y + h // 2), DEMO_LINES[n - 1], font=font(FONT_SEMI, 20), fill=rgba(TEXT), anchor="lm")
@@ -1638,17 +1817,28 @@ def preview(bg, L, assets, qrect, wave_cols):
                 g = assets[wd["img"]]
                 im.alpha_composite(g, (int(x + p["default"] * w - g.size[0] / 2), int(y + h / 2 - g.size[1] / 2)))
         elif k == "cover":
-            if int(round(p["default"])) == wd["idx"]:
+            if all(cond_holds(n, ix) for n, ix in wd["conds"]):
                 im.alpha_composite(assets[wd["img"]].crop((0, 0, w, h)), (x, y))
         elif k == "pad":
             if wd["on"] and PR[wd["on"]]["default"] < 0.5:
                 continue
+            if not all(cond_holds(n, ix) for n, ix in wd["conds"]):
+                continue
             g = assets[wd["puck"]]
             yv = PR[wd["yparam"]]["default"]
             im.alpha_composite(g, (int(x + p["default"] * w - g.size[0] / 2), int(y + (1.0 - yv) * h - g.size[1] / 2)))
-    if qrect:
+    if qrect and not open_list:
         x, y, w, h = map(int, qrect.split())
         d.rounded_rectangle([x, y, x + w, y + h], radius=10, outline=(255, 170, 60, 255), width=3)
+    if open_list:
+        chip = [wd for wd in L.w if wd["kind"] == "chip" and wd["k"] == open_list][0]
+        p = PR[chip["param"]]
+        cur = int(round(p["default"] * (len(p["choices"]) - 1)))
+        g = list_geom()
+        im.alpha_composite(assets["list_dim.png"])
+        im.alpha_composite(assets["list_%d.png" % open_list], (g["px"], g["py"]))
+        j = LIST_ORDER.index(cur)
+        im.alpha_composite(assets["opt_on.png"], g["cells"][j])
     return im.convert("RGB")
 
 
@@ -1704,11 +1894,32 @@ def main():
         save("mk_lo.png", bracket_img(16, WAVE_H, "lo"))
         save("mk_hi.png", bracket_img(16, WAVE_H, "hi"))
     if "pad" in kinds:
+        save("puck_strip.png", puck_strip_img())
         save("puck_pad.png", puck_pad_img())
-        save("puck_rib.png", puck_rib_img())
         save("puck_orb.png", puck_orb_img())
-    if "cover" in kinds:
-        save("rib_off.png", rib_off_strip(WW, RIB_H))
+    covers = {wd["img"] for _, L, _ in laid for wd in L.w if wd["kind"] == "cover"}
+    fx = a.plugin == "fx"
+    make_cover = {"strip_off.png": lambda: hidden_strip(WW, WAVE_H, "touch strip hidden  -  show it on the TOUCH page"),
+                  "pad_off.png": lambda: hidden_strip(PAD_W, WAVE_H, "hidden"),
+                  "ends_pos.png": lambda: ends_img(WW, WAVE_H, "now", "10 s ago" if fx else "end"),
+                  "ends_bend.png": lambda: ends_img(WW, WAVE_H, "-", "+", "the knob")}
+    for nm in sorted(covers):
+        save(nm, make_cover[nm]())
+    chips = [wd for _, L, _ in laid for wd in L.w if wd["kind"] == "chip"]
+    for wd in chips:
+        tag = "%dx%d" % (wd["w"], wd["h"])
+        if "chip_on_%s.png" % tag not in assets:
+            save("chip_on_%s.png" % tag, key_img(wd["w"], wd["h"], True))
+            save("clear_%s.png" % tag, Image.new("RGBA", (wd["w"], wd["h"]), (0, 0, 0, 0)))
+    if chips:
+        g = list_geom()
+        for k in sorted({wd["k"] for wd in chips}):
+            save("list_%d.png" % k, list_panel(k, PR[[wd for wd in chips if wd["k"] == k][0]["param"]]["choices"]))
+        save("list_dim.png", Image.new("RGBA", (W, HT), (6, 4, 16, 168)))
+        save("opt_on.png", key_img(g["cw"], LIST_CH, True))
+        save("opt_off.png", Image.new("RGBA", (g["cw"], LIST_CH), (0, 0, 0, 0)))
+        save("done_on.png", key_img(LIST_DONE[0], LIST_DONE[1], True))
+        save("done_off.png", Image.new("RGBA", LIST_DONE, (0, 0, 0, 0)))
     if "scope" in kinds:
         save("scope.png", scope_strip(len(LFO_SHAPES)))
     pages_w = []
@@ -1727,6 +1938,9 @@ def main():
         for n, (pg, L, rects, bg) in enumerate(pages_w):
             pv = preview(bg, L, assets, rects[0] if rects else None, cols)
             pv.save(os.path.join(a.preview, "%s%02d %s %s.png" % (prefix, n + 1, pg["key"], pg["tab"])))
+            if n == 0 and any(wd["kind"] == "chip" for wd in L.w):
+                pv = preview(bg, L, assets, None, cols, open_list=1)
+                pv.save(os.path.join(a.preview, "%s%02d %s %s (pick-list).png" % (prefix, n + 1, pg["key"], pg["tab"])))
     total = sum(os.path.getsize(os.path.join(a.out, n)) for n in os.listdir(a.out))
     print("make_skin: %s: %d tabs on %d function keys (%s), %d files, %.1f KB" % (PR.name, ntabs, len(keys), ", ".join(keys),
                                                                                  len(os.listdir(a.out)), total / 1024))
