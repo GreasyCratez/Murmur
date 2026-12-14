@@ -106,6 +106,8 @@ All GreasyCratez plugins: [greasy.wtf/cratez](https://greasy.wtf/cratez).
 
 ## Changes
 
+- 0.3.3 (2026-12-12): picking a preset in the MPC's PRESET menu now moves the knobs on the screen to the preset's
+  values. Before, the sound changed but the knobs kept showing the old settings. Sound and parameters unchanged.
 - 0.3.1: the ribbon under the strip and the Steer / Bow switch are gone (they did not work on the MPC). Their
   parameters stay, hidden, not automatable and ignored, so saved projects load; a project saved in Bow mode plays
   normally. The strip and the cloud pad are taller; Touch Play is one wide key. Programs: Touch Bow > Touch Glide,

@@ -34,6 +34,7 @@
 // Parameter order is permanent (saved projects): append new parameters at the end only.
 
 #include "mpc_plugin.h"
+#include "gc_preset_report.h"   // the MPC's knobs follow a preset pick
 #include "dsp/adsr.h"
 #include "mm/common.h"
 #include "mm/files.h"
@@ -361,7 +362,7 @@ private:
         i.name = "Murmur";
         i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('M', 'r', 'm', 'r');   // == "uid" in plugin.json
-        i.version = 3001;
+        i.version = 3030;
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 2;
@@ -1549,4 +1550,4 @@ private:
     std::string status_, brLines_[kBrowseLines], brPosText_, brPathText_;
 };
 
-MPC_PLUGIN_ENTRY(Murmur)
+GC_PLUGIN_ENTRY(Murmur)

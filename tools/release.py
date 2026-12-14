@@ -34,7 +34,7 @@ import subprocess
 import sys
 
 OPENMPC_URL = "https://github.com/open-mpc/mpc-vst-plugins.git"
-OPENMPC_COMMIT = "4a5d77536c51f9aef49baeb2d9f44543e0469074"   # open-mpc/mpc-vst-plugins main, 2026-12-07
+OPENMPC_COMMIT = "346b8682cf91f6639b861451f292008a6632f0af"   # open-mpc/mpc-vst-plugins main, 2026-12-14
 
 # Extra options for open-mpc's release.py, per catalog id (e.g. --user-data for files the plugin keeps outside its
 # folder, --requires "..." for a hardware requirement). Most plugins need none.
@@ -119,6 +119,26 @@ def ensure_openmpc():
     if head != OPENMPC_COMMIT:
         subprocess.run(["git", "-C", OPENMPC, "fetch", "-q", "origin"])
         run(["git", "-C", OPENMPC, "checkout", "-q", OPENMPC_COMMIT])
+
+
+def registry_check(entries):
+    """open-mpc's own entry check (catalog_build.check_entry at OPENMPC_COMMIT), the one the catalog pull request's
+    pre-check runs: since 2026-12-07 every tag must be in catalog/tags.json (aliases, retired tags and a tag equal to
+    the entry's kind or style are refused, and there is a minimum and maximum count). Our own checks above do not know
+    that vocabulary; Puddlez's PR #1455 failed on "random-modulation" (2026-12-08). Fails before anything is made."""
+    sys.path.insert(0, os.path.join(OPENMPC, "tools"))
+    try:
+        import catalog_build
+    except Exception as x:   # an old pin without it: say so instead of passing silently
+        fail("cannot load open-mpc's catalog_build.py (%s): move OPENMPC_COMMIT to open-mpc main" % x)
+    if not os.path.isfile(os.path.join(OPENMPC, "catalog", "tags.json")):
+        fail("OPENMPC_COMMIT %s predates catalog/tags.json (2026-12-07): move it to open-mpc main" % OPENMPC_COMMIT[:12])
+    for e in entries:
+        problems = catalog_build.check_entry(e, e["id"] + ".json")
+        if problems:
+            fail("catalog/%s.json fails open-mpc's registry check (catalog/tags.json is the tag list):\n  - %s"
+                 % (e["id"], "\n  - ".join(problems)))
+        print("OK  %-18s registry check (tags in catalog/tags.json)" % e["id"])
 
 
 def sha256(path):
@@ -243,10 +263,11 @@ def main():
                     fail("catalog/%s.json asset_pattern %r %s %s's zips" % (e["id"], pat, "matches" if hit else "misses",
                                                                              other["id"]))
         print("OK  %-18s %s %s  (tag %s)" % (e["id"], pj["name"], version, tag))
+    ensure_openmpc()
+    registry_check(entries)
     if a.check_only:
         return
 
-    ensure_openmpc()
     tools = os.path.join(OPENMPC, "tools")
     for e, built, version, tag in jobs:
         out = os.path.join(PROJ, "release", e["id"])
