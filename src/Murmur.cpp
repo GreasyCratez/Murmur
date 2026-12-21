@@ -362,7 +362,7 @@ private:
         i.name = "Murmur";
         i.vendor = "GreasyCratez";
         i.uniqueId = MPC_FOURCC('M', 'r', 'm', 'r');   // == "uid" in plugin.json
-        i.version = 3030;
+        i.version = 3040;
         i.isInstrument = true;
         i.numInputs = 0;
         i.numOutputs = 2;

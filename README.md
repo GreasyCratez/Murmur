@@ -76,10 +76,11 @@ The previews are offline renders. The text on the LOAD page is sample text.
 
 | Version | Device | MPC OS | Date |
 |---|---|---|---|
+| 0.3.3 | MPC Key 61 | 3.10.1.12 | 2026-12-14 |
 | 0.3.1 | MPC Key 61 | 3.10.1.12 | 2026-12-06 |
 | 0.2.0 | MPC Key 61 | 3.10.1.12 | 2026-12-05 |
 
-From [tested.json](tested.json). Not tested on a 64-bit MPC.
+From [tested.json](tested.json). 0.3.4 only adds the Sounds mode tile and Track Edit icon to 0.3.3, which was tested on the MPC Key 61; 0.3.4 itself has not been on an MPC. Not tested on a 64-bit MPC.
 
 ## Build from source
 
@@ -106,6 +107,7 @@ All GreasyCratez plugins: [greasy.wtf/cratez](https://greasy.wtf/cratez).
 
 ## Changes
 
+- 0.3.4 (2026-12-21): Sounds mode tile and Track Edit icon added. Sound, parameters and Q-Links unchanged.
 - 0.3.3 (2026-12-12): picking a preset in the MPC's PRESET menu now moves the knobs on the screen to the preset's
   values. Before, the sound changed but the knobs kept showing the old settings. Sound and parameters unchanged.
 - 0.3.1: the ribbon under the strip and the Steer / Bow switch are gone (they did not work on the MPC). Their
