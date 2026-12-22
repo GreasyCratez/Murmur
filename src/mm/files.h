@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -78,8 +79,23 @@ inline std::string displayName(const std::string& fileStem)
     return fileStem;
 }
 // The drive a plugin folder sits on: <drive>/VST2 Plugins/<plugin folder>
+// (Windows: the user's Documents folder, because the plugin sits in Program Files, which cannot be written)
 inline std::string driveOf(const std::string& pluginFolder)
 {
+#if defined(_WIN32)
+    char t[MAX_PATH];                                                // tests (host_sim) keep out of the real Documents
+    const DWORD n = ::GetEnvironmentVariableA("MPC_USER_FOLDER", t, MAX_PATH);
+    if (n > 0 && n < MAX_PATH) return mpc::detail::normaliseSlashes(t);
+    if (HMODULE m = ::LoadLibraryA("shell32.dll"))
+    {
+        typedef HRESULT (WINAPI *Fn)(HWND, int, HANDLE, DWORD, LPSTR);
+        char buf[MAX_PATH] = { 0 };
+        Fn fn = (Fn)(void*)::GetProcAddress(m, "SHGetFolderPathA");
+        const bool ok = fn && fn(nullptr, 0x05 /* Documents */, nullptr, 0, buf) == 0;
+        ::FreeLibrary(m);
+        if (ok) return mpc::detail::normaliseSlashes(buf);
+    }
+#endif
     std::string d = pluginFolder;
     for (int up = 0; up < 2; ++up) { const size_t k = d.find_last_of('/'); if (k != std::string::npos && k > 0) d.resize(k); }
     return d;
@@ -191,6 +207,15 @@ inline std::vector<std::string> otherDrives()
     std::vector<DirEntry> m = listDir("/media");
     std::sort(m.begin(), m.end(), [](const DirEntry& a, const DirEntry& b) { return a.name < b.name; });
     for (const DirEntry& e : m) if (e.dir) out.push_back("/media/" + e.name);
+#else
+    if (const char* home = std::getenv("USERPROFILE"))
+        for (const char* sub : { "Music", "Desktop", "Downloads" }) out.push_back(mpc::detail::normaliseSlashes(home) + "/" + sub);
+    const DWORD mask = ::GetLogicalDrives();
+    for (int i = 0; i < 26; ++i)
+    {
+        const std::string d = std::string(1, (char)('A' + i)) + ":";
+        if ((mask & (1u << i)) && ::GetDriveTypeA((d + "/").c_str()) == DRIVE_FIXED) out.push_back(d);
+    }
 #endif
     return out;
 }
